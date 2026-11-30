@@ -1,0 +1,52 @@
+# Notices and attribution
+
+leonida-trainer is free software under the GNU General Public License, version 3 or (at your option) any later
+version (`GPL-3.0-or-later`); the full text is in [LICENSE](LICENSE). It comes with NO WARRANTY.
+
+It is a port, not original work. Almost all of the menu and the game actions are copied from, or closely follow,
+the projects below. Each copied file keeps its original header and has a "Modified 2026-11-30 for
+leonida-trainer" note saying what changed. Files without that note in `crates/leonida-menu/src` are unchanged
+copies.
+
+## ProjectLeonida/mandy ("Leonida Continued"), GPL-3.0-or-later
+
+<https://github.com/ProjectLeonida/mandy>, commit `17d4795931c72e0c6b6378d6d9babe2368dc292c`. The trainer menu
+and its game actions were written by **NotRexed** (Mandy commits `12cbaab99`, `cfc7cff56`, `b6c06f9ec`, `7b7d36a31`,
+`0ed5c935d`, `68a13c4d5`, `6dae2ac1d`). Mandy continues NotRexed's
+[Leonida](https://github.com/ProjectLeonida/Leonida); the earlier history belongs to NotRexed and the contributors
+listed there.
+
+| Here | From Mandy |
+|---|---|
+| `crates/leonida-menu/src/{model,input,paint,font,gdi,poll}.rs` | `d3d12/crates/leonida-menu/src/`, unchanged |
+| `crates/leonida-menu/src/{lib,app,knobs,tree,actions}.rs` | `d3d12/crates/leonida-menu/src/`, modified |
+| `crates/leonida-sites/src/sites.rs` | `d3d12/crates/leonida-loader/src/game_actions.rs`, modified |
+| `crates/leonida-sites/src/natives.rs` | `d3d12/crates/leonida-loader/src/natives.rs`, modified |
+| `crates/leonida-sites/src/pattern.rs` | the `Pattern` type of `d3d12/crates/leonida-loader/src/vipatch.rs` only (none of its game patches) |
+| `crates/leonida-trainer/src/game_actions.rs` | `d3d12/apps/leonida/src/game_actions.rs`, modified |
+| `crates/leonida-trainer/src/mem.rs` | the `mem` module of `d3d12/apps/leonida/src/player.rs` |
+
+## kylepelham / El1xr, GPL-3.0
+
+The call context of the title's native handlers and the form of a model's key (the low 64 bits of
+MurmurHash3_x64_128 of the lower-cased name) are kylepelham/El1xr's findings (`modmenu/natives.rs`,
+`modmenu/names.rs`), as credited in Mandy's `docs/mod-menu.md`. MurmurHash3 itself is Austin Appleby's
+public-domain algorithm, written here from its definition.
+
+## modpapi/scripthook-vi native database, CC BY 4.0
+
+The native hashes in `game_actions.rs` (PLAYER_PED_ID, SET_ENTITY_INVINCIBLE, SET_ENTITY_COORDS,
+GET_ENTITY_COORDS, CLEAR_PLAYER_WANTED_LEVEL) and what their arguments are come from modpapi/scripthook-vi's
+native database (Creative Commons Attribution 4.0), as cited in Mandy.
+
+## VIctory-NVIDIA, GPL-3.0-or-later
+
+<https://github.com/trustno1-coder/VIctory-NVIDIA>, read at commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf`.
+No code of VIctory is copied here. The trainer relies on how VIctory loads mods (`apps/victory/src/play.rs`,
+`load_mods`), how it maps the title (`crates/victory-loader/src/windows.rs`, `victory-image-<hash>.dll`) and how it
+reads input (`crates/victory-hle/src/modules/gameinput.rs`).
+
+## What is not here
+
+No game files, keys, executables, addresses of a run or code of the title are in this repository. The title's
+code is found at run time by byte patterns (Mandy's), in the user's own copy, on the user's PC.

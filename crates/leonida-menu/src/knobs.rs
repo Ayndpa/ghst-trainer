@@ -1,0 +1,112 @@
+//! Run-time settings the menu changes and the rest of the DLL reads: the
+//! menu's size, what the overlay has to do for the menu ([`work`]), and the
+//! hooks the DLL lends the menu (the player, the game actions).
+//!
+//! Modified 2026-11-30 for leonida-trainer (a VIctory-NVIDIA mods-folder DLL):
+//! the renderer-owned settings, the Lua key injection, screenshots and the
+//! title-clock rate were removed. Original: ProjectLeonida/mandy 17d47959,
+//! d3d12/crates/leonida-menu/src/knobs.rs (GPL-3.0-or-later).
+
+#[cfg(test)]
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// An `f32` in an atomic.
+pub struct F32(AtomicU32);
+
+impl F32 {
+    pub const fn new(v: f32) -> F32 {
+        F32(AtomicU32::new(v.to_bits()))
+    }
+    pub fn get(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+    pub fn set(&self, v: f32) {
+        self.0.store(v.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// What the overlay has to do for the menu, as bits ([`DRAW`]).
+static WORK: AtomicU32 = AtomicU32::new(0);
+/// [`work`]: the menu is open and to be drawn.
+pub const DRAW: u32 = 1;
+
+/// What the overlay has to do for the menu: 0 while it is closed.
+#[inline]
+pub fn work() -> u32 {
+    WORK.load(Ordering::Relaxed)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn set_work(bit: u32, on: bool) {
+    if on {
+        WORK.fetch_or(bit, Ordering::AcqRel);
+    } else {
+        WORK.fetch_and(!bit, Ordering::AcqRel);
+    }
+}
+
+/// What the DLL can do with the local player (through the title's own
+/// natives, `leonida-trainer`'s `game_actions`), for the Teleport page. Set
+/// once; without it every teleport says it is not available.
+pub struct PlayerHook {
+    /// `Ok` when the player's position can be found now, else why not.
+    pub ready: fn() -> Result<(), String>,
+    /// Where the player is, in the title's world units (metres).
+    pub position: fn() -> Result<[f32; 3], String>,
+    /// The horizontal direction the player faces, as a unit vector (x, y).
+    pub heading: fn() -> Option<[f32; 2]>,
+    /// Moves the player there and keeps it there for `hold_ms` milliseconds
+    /// (so that the physics and the unloaded ground do not take it back or
+    /// let it fall); a line for the menu.
+    pub teleport: fn(to: [f32; 3], hold_ms: u32) -> Result<String, String>,
+}
+
+static PLAYER: OnceLock<PlayerHook> = OnceLock::new();
+
+/// The runtime can move the player (once; later calls change nothing).
+pub fn provide_player(hook: PlayerHook) {
+    let _ = PLAYER.set(hook);
+}
+
+/// The player hook, when the runtime provided one.
+pub fn player() -> Option<&'static PlayerHook> {
+    PLAYER.get()
+}
+
+/// What the DLL can do in the title itself, through the title's own code on the title's own thread
+/// (`leonida-trainer`'s `game_actions`): wanted level, time of day, weather, the title's cheats. Each answers `None` for an item that is not its own, and the menu then asks elsewhere.
+pub struct GameHook {
+    /// `Ok` when the item can work now, else why not.
+    pub available: fn(id: &str) -> Option<Result<(), String>>,
+    /// The item's value now.
+    pub value: fn(id: &str) -> Option<crate::model::Value>,
+    /// Does it (asks the title's thread to): a line for the menu.
+    pub apply: fn(id: &str, value: crate::model::Value) -> Option<Applied>,
+}
+
+/// What [`GameHook::apply`] answers for its own items: a line for the menu, or why not.
+pub type Applied = Result<Option<String>, String>;
+
+static GAME: OnceLock<GameHook> = OnceLock::new();
+
+/// The runtime can act in the title (once; later calls change nothing).
+pub fn provide_game(hook: GameHook) {
+    let _ = GAME.set(hook);
+}
+
+/// The game hook, when the runtime provided one.
+pub fn game() -> Option<&'static GameHook> {
+    GAME.get()
+}
+
+/// Why nothing can be done with the player.
+pub const NO_PLAYER: &str = "Not available: the title's code for the player was not found in this run (see leonida-trainer.log).";
+
+/// Tests that change these settings take turns.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// The menu's size against its 1080-line layout.
+pub static MENU_SCALE: F32 = F32::new(1.0);

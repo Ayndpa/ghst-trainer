@@ -1,0 +1,6 @@
+# The "Spawn by model name" page's vehicles. Rename this file to leonida-trainer-vehicles.txt, put it beside
+# leonida-trainer.dll in %LOCALAPPDATA%\victory\mods, and list one model name a line. Lines after # are notes.
+# Without the file the page lists the two below, which were seen to spawn in the title (Mandy, run d179).
+# A name the title does not have spawns nothing; leonida-trainer.log says what was asked.
+sanchez
+airbus

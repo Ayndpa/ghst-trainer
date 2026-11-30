@@ -1,0 +1,106 @@
+//! leonida-trainer: Mandy's F4 trainer menu as a drop-in DLL for VIctory-NVIDIA. VIctory loads every DLL in
+//! `%LOCALAPPDATA%\victory\mods` before the title runs (`apps/victory/src/play.rs`, `load_mods`); this one, on
+//! load:
+//!
+//! 1. starts its log, `leonida-trainer.log` beside the DLL ([`log`]);
+//! 2. keeps the menu's keys and pad buttons from the title while it is open ([`keys`]);
+//! 3. waits for VIctory to map the title and then finds and hooks the title's code ([`hook`],
+//!    [`game_actions`]);
+//! 4. starts the menu's thread (`leonida_menu`) and the window it is shown in ([`overlay`]).
+//!
+//! `VICTORY_TRAINER=0` turns all of it off; deleting the DLL removes it.
+//!
+//! Copyright (C) 2026 the leonida-trainer authors, after ProjectLeonida/mandy (see NOTICE.md).
+//! GPL-3.0-or-later.
+
+#[cfg(windows)]
+mod game_actions;
+pub mod hook;
+pub mod imports;
+pub mod keys;
+pub mod log;
+#[cfg(windows)]
+mod mem;
+pub mod overlay;
+pub mod vehicles;
+
+#[cfg(windows)]
+mod dll {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStringExt as _;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::path::PathBuf;
+
+    use leonida_menu::knobs::{self, PlayerHook};
+    use windows_sys::Win32::Foundation::HINSTANCE;
+    use windows_sys::Win32::System::LibraryLoader::{DisableThreadLibraryCalls, GetModuleFileNameW};
+    use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
+
+    use crate::log::line as log;
+    use crate::{game_actions, hook, keys, overlay, vehicles};
+
+    /// The folder this DLL was loaded from.
+    fn folder(module: HINSTANCE) -> Option<PathBuf> {
+        let mut buf = vec![0u16; 32768];
+        // SAFETY: our own module's file name into a buffer of that many characters.
+        let len = unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        (len > 0 && len < buf.len())
+            .then(|| PathBuf::from(std::ffi::OsString::from_wide(&buf[..len])))
+            .and_then(|path| path.parent().map(PathBuf::from))
+    }
+
+    fn player_position() -> Result<[f32; 3], String> {
+        game_actions::teleports_ready()?;
+        game_actions::position().ok_or_else(|| "Not yet: the player's place has not been read yet.".into())
+    }
+
+    /// The title's own teleport places the player once; nothing has to hold it there.
+    fn player_teleport(to: [f32; 3], _hold_ms: u32) -> Result<String, String> {
+        game_actions::teleport(to)
+    }
+
+    fn attach(module: HINSTANCE) {
+        let Some(dir) = folder(module) else { return };
+        crate::log::init(&dir.join(crate::log::FILE_NAME));
+        log(&format!("leonida-trainer {} loaded from {}", env!("CARGO_PKG_VERSION"), dir.display()));
+        if !leonida_menu::enabled() {
+            log("VICTORY_TRAINER=0: off; nothing of the title or of VIctory is changed");
+            return;
+        }
+        let (models, notes) = vehicles::load(&dir);
+        for note in notes {
+            log(&note);
+        }
+        if let Some(models) = models {
+            leonida_menu::tree::set_vehicle_models(&models);
+        }
+        keys::install();
+        game_actions::provide();
+        knobs::provide_player(PlayerHook {
+            ready: game_actions::teleports_ready,
+            position: player_position,
+            heading: game_actions::heading,
+            teleport: player_teleport,
+        });
+        if game_actions::switched_off() {
+            game_actions::set_off("VICTORY_TRAINER_ACTIONS=0: the title's code is left as it is");
+        } else {
+            hook::watch_images();
+        }
+        leonida_menu::start();
+        overlay::start();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c_void) -> i32 {
+        if reason == DLL_PROCESS_ATTACH {
+            // SAFETY: our own module; it needs no thread notifications.
+            unsafe { DisableThreadLibraryCalls(module) };
+            // Nothing of ours may unwind into the loader.
+            if catch_unwind(AssertUnwindSafe(|| attach(module))).is_err() {
+                log("starting failed (a panic); the trainer does nothing more");
+            }
+        }
+        1
+    }
+}
