@@ -41,6 +41,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use leonida_menu::classes::{self, Class};
+use leonida_menu::knobs;
 use leonida_menu::model::Value;
 use leonida_menu::tree::{MODEL_PREFIX, TIMES, WEATHERS};
 use leonida_sites::engine::{self as engine_sites, EngineSites};
@@ -51,6 +53,7 @@ use leonida_sites::sites::{self as places, Site, Sites};
 use crate::init::{Init, Next, Stage};
 use crate::log::line as log;
 use crate::mem;
+use crate::place;
 
 mod ground;
 mod viper;
@@ -109,6 +112,8 @@ struct Game {
     natives: Natives,
     /// VIper's engine sites ([`engine_sites`]).
     engine: EngineSites,
+    /// The executable is VIper's build (its timestamp), which the fixed data addresses are for.
+    vipers_build: bool,
 }
 
 static GAME: OnceLock<Game> = OnceLock::new();
@@ -163,6 +168,15 @@ pub fn joaat(name: &str) -> u32 {
     h = h.wrapping_add(h << 3);
     h ^= h >> 11;
     h.wrapping_add(h << 15)
+}
+
+/// The class of the model whose key is `key` ([`classes::class_of`]); land for a model not in a class list.
+fn class_of_key(key: u64) -> Class {
+    classes::BOATS
+        .iter()
+        .chain(classes::AIRCRAFT.iter())
+        .find(|m| model_key(m) == key)
+        .map_or(Class::Land, |m| classes::class_of(m))
 }
 
 /// A model's key in the title: the low 64 bits of MurmurHash3_x64_128 (seed 0) of its ASCII-lower-cased name. The
@@ -603,14 +617,41 @@ impl Game {
                 Ok("weather runs again".into())
             }
             Request::Spawn(key) => {
-                self.ped().ok_or("no player")?;
+                let ped = self.ped().ok_or("no player")?;
                 let spawn = self.spawn_function()?;
                 let call: unsafe extern "win64" fn(u64) =
                     // SAFETY: the function the title's vehicle cheats call, taken from their code.
                     unsafe { std::mem::transmute(spawn) };
-                let ground = match self.watch_spawn(key, frame) {
-                    Ok(()) => "it is set on the ground when it shows up".to_owned(),
-                    Err(why) => format!("it is left where the game puts it: {why}"),
+                let class = class_of_key(key);
+                let me = self.position_of(ped);
+                let water = match (class, me) {
+                    (Class::Land, _) => None,
+                    (Class::Boat, None) => return Err("Boat not spawned: your position did not read, so the water near you could not be checked.".into()),
+                    // SAFETY: forwarded from this function's contract.
+                    (Class::Boat, Some(me)) => match unsafe { self.water_near(me, false) } {
+                        Ok(Some(w)) => Some(w),
+                        Ok(None) => return Err(format!(
+                            "Boat not spawned: there is no open water within {:.0} m of you. Go to the shore, a dock or onto the water, then try again.",
+                            place::WATER_NEAR
+                        )),
+                        Err(why) => return Err(format!("Boat not spawned: the water near you could not be checked ({why}).")),
+                    },
+                    // SAFETY: forwarded from this function's contract.
+                    (Class::Aircraft { floats: false }, Some(me)) => match unsafe { self.water_near(me, true) } {
+                        Ok(Some(_)) => return Err("Aircraft not spawned: you are on the water, and it would sink. Go ashore first (the Dodo and the Sea Sparrow float).".into()),
+                        Ok(None) => None,
+                        Err(why) => {
+                            log(&format!("update {frame}: spawn: the water under you could not be checked ({why}); the aircraft is spawned anyway"));
+                            None
+                        }
+                    },
+                    (Class::Aircraft { .. }, _) => None,
+                };
+                let ground = match (self.watch_spawn(key, frame, water), water) {
+                    (Ok(()), Some([x, y, h])) => format!("it is set on the water at ({x:.1}, {y:.1}, {h:.1}) when it shows up"),
+                    (Ok(()), None) => "it is set on the ground when it shows up".to_owned(),
+                    (Err(why), Some(_)) => return Err(format!("Boat not spawned: it could not be moved onto the water ({why}).")),
+                    (Err(why), None) => format!("it is left where the game puts it: {why}"),
                 };
                 // SAFETY: what the title's vehicle cheats do on this thread: the spawn with a model's key.
                 unsafe { call(key) };
@@ -788,7 +829,12 @@ impl Game {
             // SAFETY: forwarded from this function's contract.
             match unsafe { self.perform(&request, frame) } {
                 Ok(line) => log(&format!("update {frame}: {line}")),
-                Err(why) => log(&format!("update {frame}: {request:?} not done: {why}")),
+                Err(why) => {
+                    log(&format!("update {frame}: {request:?} not done: {why}"));
+                    if matches!(request, Request::Spawn(_)) || viper::is_waypoint(&request) {
+                        knobs::notify(why, true);
+                    }
+                }
             }
         }
         let never = NEVER_WANTED.load(Ordering::Relaxed);
@@ -1411,6 +1457,7 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
         // SAFETY: this function's contract: the mapped image, its code not written.
         natives: unsafe { natives::find(base, info) },
         engine,
+        vipers_build: info.timestamp == engine_sites::VIPER_TIMESTAMP,
     };
     log(&format!(
         "game actions: {} natives found by their handlers ({} hashes at two handlers, {} shapes outside a function)",
@@ -1450,7 +1497,7 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
 
 #[cfg(test)]
 mod spawn_tests {
-    use super::{CallContext, call_native, model_key, murmur3_x64_128_low, spawn_call_target};
+    use super::{CallContext, Class, call_native, class_of_key, model_key, murmur3_x64_128_low, spawn_call_target};
 
     /// Writes the sum of its arguments, their count and whether both slot arrays are 16-byte aligned (0) into
     /// its first three result slots, as a native handler writes its results.
@@ -1473,6 +1520,16 @@ mod spawn_tests {
         // SAFETY: as above.
         let none = unsafe { call_native(adder as unsafe extern "win64" fn(*mut CallContext) as usize, &[]) };
         assert_eq!(none, [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_spawns_key_tells_boats_and_aircraft() {
+        assert_eq!(class_of_key(model_key("dibnah")), Class::Boat);
+        assert_eq!(class_of_key(model_key("Seashark")), Class::Boat);
+        assert_eq!(class_of_key(model_key("buzzard")), Class::Aircraft { floats: false });
+        assert_eq!(class_of_key(model_key("dodo")), Class::Aircraft { floats: true });
+        assert_eq!(class_of_key(model_key("sanchez")), Class::Land);
+        assert_eq!(class_of_key(0x10d3), Class::Land);
     }
 
     #[test]

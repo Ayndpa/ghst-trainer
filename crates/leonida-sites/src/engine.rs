@@ -131,6 +131,10 @@ pub mod pool {
     pub const LIVE_MASK: usize = 0x30;
 }
 pub mod waypoint {
+    /// The map waypoint's place in VIper's build (`0x6AF783D4`), an image RVA: f32 x, y, then the ground z under it;
+    /// (0, 0) until one is placed, and the last one placed after it is cleared. Found by memory diffs in
+    /// KillianG/gta6-mod-sdk (MIT), `docs/build-6AF783D4.md`, "Map waypoint", used by its cheat menu's teleport.
+    pub const MAP_PLACE_RVA: usize = 0x076C_FCE0;
     pub const BLIP: usize = 0x08;
     pub const SET_FLAG: usize = 0x2E;
     pub const X: usize = 0x14;

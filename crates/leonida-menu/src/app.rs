@@ -165,6 +165,9 @@ impl App {
 
     /// A new picture if the view or the scale changed since the last.
     pub fn repaint(&mut self, scale: f32) -> Option<Layers> {
+        if let Some((line, warns)) = crate::knobs::take_notice() {
+            self.menu.show(line, warns);
+        }
         let view = self.menu.view(&self.backend);
         if self
             .last

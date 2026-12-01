@@ -12,7 +12,17 @@ use leonida_sites::engine::{self as eng, Engine};
 use super::{Game, read_u32};
 use crate::log::line as log;
 use crate::mem;
-use crate::place::{self, Land, Landing, SpawnWatch};
+use crate::place::{self, Land, Landing, ManagerRead, SpawnWatch, WaypointReads};
+
+/// `IS_WAYPOINT_ACTIVE() -> bool` and `GET_WATER_HEIGHT(vec3, f32*) -> bool` (VIper's hash; the NativeDB calls it
+/// `GET_WATER_HEIGHT_NO_WAVES`).
+const IS_WAYPOINT_ACTIVE: u64 = 0x3954_A11B_DFD4_E440;
+const GET_WATER_HEIGHT: u64 = 0x5D9D_3FC0_230C_96F5;
+
+fn floats3(b: &[u8]) -> Option<[f32; 3]> {
+    let f = |i: usize| Some(f32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
+    Some([f(0)?, f(4)?, f(8)?])
+}
 
 /// The teleport waiting for the ground, with what it moves; the spawn waiting for its vehicle.
 static LANDING: Mutex<Option<(Landing, usize)>> = Mutex::new(None);
@@ -46,29 +56,80 @@ fn plausible(p: usize) -> bool {
 
 impl Game {
     /// An entity's place in the world, from its packed position.
-    fn position_of(&self, ent: usize) -> Option<[f32; 3]> {
+    pub(super) fn position_of(&self, ent: usize) -> Option<[f32; 3]> {
         let b: [u8; 16] = mem::read_vec(ent + eng::ENTITY_POSITION, 16)?.try_into().ok()?;
         let p = place::unpack(&b, eng::POSITION_CELL);
         p.iter().all(|c| c.is_finite() && c.abs() < 1.0e6).then_some(p)
     }
 
-    /// The map waypoint's (x, y): VIper's reads of the waypoint manager.
-    fn waypoint(&self) -> Result<(f32, f32), String> {
-        let m = mem::read_u64(self.eng(Engine::WaypointMgr)?).unwrap_or(0) as usize;
-        if m == 0 {
-            return Err("there is no waypoint on the map (the waypoint manager is empty)".into());
+    /// The map waypoint's (x, y) and which read gave it ([`place::choose_waypoint`]): VIper's waypoint manager, the
+    /// map's waypoint place (VIper's build only) and `IS_WAYPOINT_ACTIVE`, every value read written to the log.
+    ///
+    /// # Safety
+    /// On the game's thread, from the deferred call.
+    unsafe fn waypoint(&self) -> Result<([f32; 2], &'static str), String> {
+        let global = self.eng(Engine::WaypointMgr).ok();
+        let manager = global.map(|g| {
+            let at = mem::read_u64(g).unwrap_or(0) as usize;
+            if at == 0 {
+                return ManagerRead { at, blip: 0, set: 0, x: None, y: None };
+            }
+            ManagerRead {
+                at,
+                blip: mem::read_u64(at + eng::waypoint::BLIP).unwrap_or(0),
+                set: mem::read_vec(at + eng::waypoint::SET_FLAG, 1).map_or(0, |b| b[0]),
+                x: read_u32(at + eng::waypoint::X).map(f32::from_bits),
+                y: read_u32(at + eng::waypoint::Y).map(f32::from_bits),
+            }
+        });
+        let map = if self.vipers_build { mem::read_vec(self.base + eng::waypoint::MAP_PLACE_RVA, 12).and_then(|b| floats3(&b)) } else { None };
+        // SAFETY: forwarded from this function's contract; IS_WAYPOINT_ACTIVE takes nothing and gives a bool.
+        let active = unsafe { self.native(IS_WAYPOINT_ACTIVE, &[]) }.ok().map(|r| r[0] & 0xFF != 0);
+        let reads = WaypointReads { manager, map, active };
+        let dump = manager.filter(|m| m.at != 0).and_then(|m| mem::read_vec(m.at, 0x40)).map_or_else(
+            || "unreadable".to_owned(),
+            |b| b.as_chunks::<8>().0.iter().map(|q| format!("{:016x}", u64::from_le_bytes(*q))).collect::<Vec<_>>().join(" "),
+        );
+        let chosen = place::choose_waypoint(&reads);
+        log(&format!(
+            "teleport: waypoint reads: VIper's manager (global {}) {}; its first 0x40 bytes {dump}; the map's waypoint place (+{:#x}) {}; IS_WAYPOINT_ACTIVE {}; taken: {}",
+            global.map_or("not found".to_owned(), |g| format!("+{:#x}", g - self.base)),
+            manager.map_or("not read".to_owned(), |m| format!(
+                "at {:#x}: blip {:#x}, set flag {}, x {:?}, y {:?}",
+                m.at, m.blip, m.set, m.x, m.y
+            )),
+            eng::waypoint::MAP_PLACE_RVA,
+            if self.vipers_build { map.map_or("unreadable".to_owned(), |p| format!("x {}, y {}, ground z {}", p[0], p[1], p[2])) } else { "not read (not VIper's build)".to_owned() },
+            active.map_or("not called (native not found)".to_owned(), |a| a.to_string()),
+            match &chosen {
+                Ok(([x, y], from)) => format!("({x:.1}, {y:.1}) from {from}"),
+                Err(why) => format!("none: {why}"),
+            }
+        ));
+        chosen
+    }
+
+    /// Open water ([`place::open_water`]): its surface (x, y, height). Around `at` for a boat
+    /// ([`place::water_probes`], nearest first, `None` when there is none within [`place::WATER_NEAR`]), or right
+    /// at `at` with `only_here` (whether the player is on the water).
+    ///
+    /// # Safety
+    /// On the game's thread, from the deferred call.
+    pub(super) unsafe fn water_near(&self, at: [f32; 3], only_here: bool) -> Result<Option<[f32; 3]>, String> {
+        let probes = if only_here { vec![[at[0], at[1]]] } else { place::water_probes(at) };
+        for [x, y] in probes {
+            let mut h = Float4([f32::NAN; 4]);
+            let args = [u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32), u64::from(at[2].to_bits()), &raw mut h as usize as u64];
+            // SAFETY: forwarded; GET_WATER_HEIGHT as VIper calls it: a vec3 in two slots and an aligned float out.
+            let found = unsafe { self.native(GET_WATER_HEIGHT, &args) }?[0] & 0xFF != 0;
+            let water = found.then_some(h.0[0]);
+            // SAFETY: forwarded; the probe down from above the water.
+            let ground = water.and_then(|w| unsafe { self.ground_z([x, y, w + place::PROBE_ABOVE]) });
+            if let Some(w) = place::open_water(water, ground) {
+                return Ok(Some([x, y, w]));
+            }
         }
-        let blip = mem::read_u64(m + eng::waypoint::BLIP).unwrap_or(0);
-        let set = mem::read_vec(m + eng::waypoint::SET_FLAG, 1).map_or(0, |b| b[0]);
-        if blip == 0 && set == 0 {
-            return Err("there is no waypoint on the map".into());
-        }
-        let x = read_u32(m + eng::waypoint::X).map(f32::from_bits);
-        let y = read_u32(m + eng::waypoint::Y).map(f32::from_bits);
-        match (x, y) {
-            (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Ok((x, y)),
-            _ => Err(format!("the waypoint's place does not read as one ({x:?}, {y:?}; blip {blip:#x}, set {set})")),
-        }
+        Ok(None)
     }
 
     /// The terrain height map's height at (x, y), if it is loaded there.
@@ -153,7 +214,8 @@ impl Game {
     /// # Safety
     /// On the game's thread, from the deferred call.
     pub(super) unsafe fn teleport_to_waypoint(&self, frame: u64) -> Result<String, String> {
-        let (x, y) = self.waypoint()?;
+        // SAFETY: forwarded from this function's contract.
+        let ([x, y], from) = unsafe { self.waypoint() }?;
         // SAFETY: forwarded from this function's contract.
         let terrain = unsafe { self.terrain(x, y) };
         let high = place::waiting_height(terrain);
@@ -168,7 +230,7 @@ impl Game {
         *landing() = Some((Landing { x, y, high, since: frame, vehicle }, target));
         refresh_busy();
         Ok(format!(
-            "teleport: {what} to the waypoint ({x:.1}, {y:.1}); terrain height {}; waiting at height {high:.1} for the ground to load",
+            "teleport: {what} to the waypoint ({x:.1}, {y:.1}, from {from}); terrain height {}; waiting at height {high:.1} for the ground to load",
             terrain.map_or("not loaded".to_owned(), |h| format!("{h:.1}"))
         ))
     }
@@ -264,12 +326,12 @@ impl Game {
 
     /// Before the game's vehicle spawn: notes the vehicles of that model already there, so the new one is found and
     /// set on the ground ([`Self::keep_spawn`]). Why not, if it can't be.
-    pub(super) fn watch_spawn(&self, key: u64, frame: u64) -> Result<(), String> {
+    pub(super) fn watch_spawn(&self, key: u64, frame: u64, water: Option<[f32; 3]>) -> Result<(), String> {
         if let Some(site) = self.engine.first_missing(&[Engine::VehiclePool, Engine::VehiclePlaceOnGround]) {
             return Err(format!("VIper's engine site {site} was not found"));
         }
         let before = self.vehicles_of(key)?.into_iter().map(|(v, _, _)| v).collect();
-        *watch() = Some(SpawnWatch { key, before, since: frame });
+        *watch() = Some(SpawnWatch { key, before, since: frame, water });
         refresh_busy();
         Ok(())
     }
@@ -305,6 +367,22 @@ impl Game {
         *watch() = None;
         refresh_busy();
         let first = self.position_of(veh);
+        if let Some([x, y, h]) = w.water {
+            let on = [x, y, h + place::BOAT_ABOVE_WATER];
+            // SAFETY: forwarded; `veh` is a live vehicle the pool holds this update.
+            let set = unsafe { self.set_position(veh, on, true) };
+            log(&format!(
+                "update {frame}: spawn: boat {:#018x} found after {} updates at {:?}; {}",
+                w.key,
+                frame - w.since,
+                first,
+                match set {
+                    Ok(()) => format!("set on the water at ({x:.1}, {y:.1}, {:.1})", on[2]),
+                    Err(why) => format!("not moved to the water: {why}"),
+                }
+            ));
+            return;
+        }
         // SAFETY: forwarded; `veh` is a live vehicle the pool holds this update.
         unsafe {
             let _ = self.place_on_ground(veh);

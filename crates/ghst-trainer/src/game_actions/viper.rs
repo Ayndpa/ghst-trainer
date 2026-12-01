@@ -284,6 +284,11 @@ fn f32_slot(v: f32) -> u64 {
     u64::from(v.to_bits())
 }
 
+/// Whether `request` is the teleport to the waypoint (its failures are shown on the menu).
+pub(super) fn is_waypoint(request: &super::Request) -> bool {
+    matches!(request, super::Request::Viper(Feat::Waypoint, _))
+}
+
 impl Game {
     /// The address of an engine site.
     pub(super) fn eng(&self, site: Engine) -> Result<usize, String> {

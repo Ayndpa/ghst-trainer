@@ -61,7 +61,7 @@ VIper's layout: **Spawn vehicle**, **Player**, **Vehicle**, **Weapons**, **World
 
 | Page | Rows |
 |---|---|
-| Spawn vehicle | All 325 vehicle models by the names the game shows (plus any in `ghst-trainer-vehicles.txt`) |
+| Spawn vehicle | All 325 vehicle models by the names the game shows (plus any in `ghst-trainer-vehicles.txt`); boats and aircraft on their own Boats and Aircraft pages |
 | Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, Bulletproof, Fireproof, Explosion-proof, No fall damage, No ragdoll, Wanted level, Clear wanted level, Never wanted; Character, Relationship status, Criminal status (dimmed) |
 | Vehicle | Repair & clean, Boost, Invincible vehicle, Engine, More power; Flip upright (dimmed) |
 | Weapons | Give loadout (F6), then 57 weapons by group |
@@ -129,6 +129,10 @@ looking for its code, or "scan failed: ..." with what was missing).
   elsewhere; the rest stay dimmed.
 - Invincibility and the Player toggles are re-applied every 60 game updates (a new character after dying or
   switching starts without them).
+- Teleport to waypoint reads the waypoint two ways: VIper's waypoint manager, and the map's waypoint place found by
+  KillianG/gta6-mod-sdk (1.0.2.1 only). The second keeps the last waypoint placed, so after you remove a waypoint it
+  can still take you there unless the game's `IS_WAYPOINT_ACTIVE` says none is set. Every attempt logs all the raw
+  values (`teleport: waypoint reads:`).
 - Teleport to waypoint takes your vehicle (with you in it) if you're in one, else you. It holds you high above the
   waypoint while the game loads the ground there (up to about 5 s), then sets you 1 m above the first surface a
   downward probe finds, which under a bridge or in a building is the deck or the roof. If the ground doesn't load in
@@ -136,6 +140,12 @@ looking for its code, or "scan failed: ..." with what was missing).
 - A spawned vehicle is found the moment it is in the world, settled on its wheels by the game's own function, and
   set down onto the ground if it is still more than 1.5 m up. If it doesn't show up within about 5 s, it is left
   where the game put it (the log says so).
+- Boats spawn only with open water within 40 m of you; otherwise they're refused and the menu says why. The game
+  still spawns a boat next to you first; it's moved onto the water the moment it shows up, so a big one can appear
+  beside you for a frame. On a narrow or shallow shore a big boat can sit on the bottom.
+- Aircraft (except the Dodo and the Sea Sparrow, which float) aren't spawned while you're on the water.
+- The Boats and Aircraft lists are picked by hand from the model names (the game's table has no class); a boat or
+  aircraft not on them stays in the main list and spawns as before.
 - In true exclusive fullscreen the menu wouldn't show, but VIctory only uses windowed and borderless modes.
 - Pad buttons are hidden from the game only on the XInput path. With `VICTORY_GAMEPAD_SHIM=1` or a PlayStation pad
   (read over HID), the d-pad, A and B still reach the game while the menu is open.
@@ -148,6 +158,11 @@ Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf`
 1.0.2.1 executable. The unit tests and the Windows build run in CI on every push. The game actions follow Mandy's
 (tested in Mandy's runtime) and VIper's runtime; this DLL itself hasn't been played in the game by its authors
 yet, so the VIper rows are untested in-game here.
+
+v0.2.3 fixes Teleport to waypoint saying "there is no waypoint on the map" with a waypoint set: in v0.2.1's log VIper's
+waypoint manager was there but its blip and set flag read 0. It now falls back on the map's waypoint place
+(gta6-mod-sdk's address for this build) and logs every value it reads. Boats and aircraft have their own pages, and
+boats spawn only on water near you.
 
 v0.2.2 puts spawned vehicles on the ground and redoes Teleport to waypoint as VIper's runtime does it (see Known
 risks); both log each step (`spawn:` and `teleport:` lines).

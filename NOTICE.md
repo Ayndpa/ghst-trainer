@@ -48,8 +48,14 @@ public-domain algorithm, written here from its definition.
 `crates/leonida-menu/src/catalog.rs` (the vehicle and weapon lists) is generated from its `names/vehicles.tsv` and
 `names/weapons.tsv` (build 1794606036, Xbox 1.0.2.1), changed as its header says. The native hashes in
 `game_actions.rs` (PLAYER_PED_ID, SET_ENTITY_INVINCIBLE, SET_ENTITY_COORDS,
-GET_ENTITY_COORDS, CLEAR_PLAYER_WANTED_LEVEL) and what their arguments are come from modpapi/scripthook-vi's
+GET_ENTITY_COORDS, CLEAR_PLAYER_WANTED_LEVEL, and IS_WAYPOINT_ACTIVE in `game_actions/ground.rs`) and what their arguments are come from modpapi/scripthook-vi's
 native database (Creative Commons Attribution 4.0), as cited in Mandy.
+
+## KillianG/gta6-mod-sdk, MIT
+
+<https://github.com/KillianG/gta6-mod-sdk>, commit `8a48ccc`, MIT License, Copyright (c) 2026 KillianG. No code is
+copied. The map waypoint's address for the 1.0.2.1 executable (`image+0x076CFCE0`: x, y, ground z; documented in
+its `docs/build-6AF783D4.md`) is its finding, used in `crates/leonida-sites/src/engine.rs` (`waypoint::MAP_PLACE_RVA`).
 
 ## VIctory-NVIDIA, GPL-3.0-or-later
 

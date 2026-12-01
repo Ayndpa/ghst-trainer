@@ -7,7 +7,6 @@
 //! title-clock rate were removed. Original: ProjectLeonida/mandy 17d47959,
 //! d3d12/crates/leonida-menu/src/knobs.rs (GPL-3.0-or-later).
 
-#[cfg(test)]
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -116,6 +115,22 @@ pub fn log(text: &str) {
     if let Some(log) = LOG.get() {
         log(text);
     }
+}
+
+static NOTICE: Mutex<Option<(String, bool, std::time::Instant)>> = Mutex::new(None);
+/// A notice older than this is dropped (the menu was closed meanwhile).
+const NOTICE_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A line for the menu's footer from the game's thread (what a spawn or a teleport came to), shown at the next
+/// repaint until the cursor moves; `warns` shows it as a warning.
+pub fn notify(line: impl Into<String>, warns: bool) {
+    *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((line.into(), warns, std::time::Instant::now()));
+}
+
+/// The line [`notify`] left, once, unless it is older than [`NOTICE_FOR`].
+pub fn take_notice() -> Option<(String, bool)> {
+    let (line, warns, at) = NOTICE.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+    (at.elapsed() < NOTICE_FOR).then_some((line, warns))
 }
 
 /// Tests that change these settings take turns.

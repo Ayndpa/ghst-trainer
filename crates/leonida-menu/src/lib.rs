@@ -23,6 +23,7 @@
 
 pub mod actions;
 pub mod catalog;
+pub mod classes;
 pub mod config;
 pub mod hotkeys;
 mod app;

@@ -203,6 +203,11 @@ impl Menu {
         self.message = None;
     }
 
+    /// Shows `line` in the footer until the cursor moves (a result that came later than the press).
+    pub fn show(&mut self, line: String, warns: bool) {
+        self.message = Some((line, warns));
+    }
+
     pub fn visible(&self) -> usize {
         self.visible
     }

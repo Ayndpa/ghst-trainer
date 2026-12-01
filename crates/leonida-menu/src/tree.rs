@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 
 use crate::actions::GameActions;
 use crate::catalog::{VEHICLES, WEAPONS};
+use crate::classes::{Class, class_of};
 use crate::knobs;
 use crate::model::{Backend, Id, Item, Kind, Page, Value};
 
@@ -27,7 +28,9 @@ const WEATHER: usize = 6;
 const TIME: usize = 7;
 const TELEPORT: usize = 8;
 const SETTINGS: usize = 9;
-const PAGES: usize = SETTINGS + 1;
+const BOATS_PAGE: usize = 10;
+const AIRCRAFT_PAGE: usize = 11;
+const PAGES: usize = AIRCRAFT_PAGE + 1;
 
 /// The weather types VIper's World > Weather page offers: the names this game's code and weather data use, with the
 /// joaat hash of each (VIper's `viper-layout` `WEATHER_NAMES`).
@@ -96,7 +99,18 @@ fn vehicle_items<'a>(extra: impl Iterator<Item = &'a str>) -> Vec<Item> {
         }
         let id = leak(format!("{MODEL_PREFIX}{model}"));
         let label = label.unwrap_or(&id[MODEL_PREFIX.len()..]);
-        let help = leak(format!("Spawns a {label} ({model}) ahead of you, by the title's own vehicle spawn. Left and Right turn the page."));
+        let help = leak(match class_of(&model) {
+            Class::Boat => format!(
+                "Spawns a {label} ({model}) on open water near you (within 40 m), by the title's own vehicle spawn; not on dry land. Left and Right turn the page."
+            ),
+            Class::Aircraft { floats: true } => format!(
+                "Spawns a {label} ({model}) ahead of you, by the title's own vehicle spawn; it floats, so on water too. Left and Right turn the page."
+            ),
+            Class::Aircraft { floats: false } => format!(
+                "Spawns a {label} ({model}) ahead of you, by the title's own vehicle spawn; on land only. Left and Right turn the page."
+            ),
+            Class::Land => format!("Spawns a {label} ({model}) ahead of you, by the title's own vehicle spawn. Left and Right turn the page."),
+        });
         items.push(Item::new(id, label, help, Kind::Action));
         seen.push(model);
     };
@@ -107,6 +121,24 @@ fn vehicle_items<'a>(extra: impl Iterator<Item = &'a str>) -> Vec<Item> {
         add(model, Some(shown));
     }
     items
+}
+
+/// The Spawn vehicle page's rows (the Boats and Aircraft pages first, then the land vehicles), the boats and the
+/// aircraft.
+fn by_class(items: Vec<Item>) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
+    let mut spawn = vec![
+        page("go.boats", "Boats", "Boats and other water vehicles: spawned on open water near you only.", BOATS_PAGE),
+        page("go.aircraft", "Aircraft", "Helicopters and planes: spawned on the ground, not on water unless they float.", AIRCRAFT_PAGE),
+    ];
+    let (mut boats, mut aircraft) = (Vec::new(), Vec::new());
+    for item in items {
+        match class_of(&item.id[MODEL_PREFIX.len()..]) {
+            Class::Boat => boats.push(item),
+            Class::Aircraft { .. } => aircraft.push(item),
+            Class::Land => spawn.push(item),
+        }
+    }
+    (spawn, boats, aircraft)
 }
 
 fn weapon_items() -> Vec<Item> {
@@ -148,7 +180,10 @@ pub fn pages() -> Vec<Page> {
         ],
     };
     let extra = EXTRA_MODELS.get().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or_default();
-    pages[SPAWN] = Page { title: "Spawn vehicle", items: vehicle_items(extra.into_iter()) };
+    let (spawn, boats, aircraft) = by_class(vehicle_items(extra.into_iter()));
+    pages[SPAWN] = Page { title: "Spawn vehicle", items: spawn };
+    pages[BOATS_PAGE] = Page { title: "Boats", items: boats };
+    pages[AIRCRAFT_PAGE] = Page { title: "Aircraft", items: aircraft };
     pages[PLAYER] = Page {
         title: "Player",
         items: vec![
@@ -365,7 +400,22 @@ mod tests {
             ]
         );
         assert_eq!(p[WEAPONS_PAGE].items.len(), 1 + WEAPONS.len());
-        assert_eq!(p[SPAWN].items.len(), VEHICLES.len());
+        assert_eq!(p[SPAWN].items.len() - 2 + p[BOATS_PAGE].items.len() + p[AIRCRAFT_PAGE].items.len(), VEHICLES.len());
+    }
+
+    #[test]
+    fn boats_and_aircraft_have_their_own_pages() {
+        use crate::classes::{AIRCRAFT, BOATS};
+        let p = pages();
+        let labels: Vec<_> = p[SPAWN].items.iter().take(2).map(|i| (i.label, i.kind.clone())).collect();
+        assert_eq!(labels, [("Boats", Kind::Submenu(BOATS_PAGE)), ("Aircraft", Kind::Submenu(AIRCRAFT_PAGE))]);
+        assert_eq!(p[BOATS_PAGE].items.len(), BOATS.len());
+        assert_eq!(p[AIRCRAFT_PAGE].items.len(), AIRCRAFT.len());
+        assert!(p[BOATS_PAGE].items.iter().any(|i| i.id == "model.dibnah" && i.label == "Calder Dibnah"));
+        assert!(p[BOATS_PAGE].items.iter().all(|i| i.help.contains("open water")));
+        assert!(p[AIRCRAFT_PAGE].items.iter().any(|i| i.id == "model.buzzard"));
+        assert!(!p[SPAWN].items.iter().any(|i| i.id == "model.dibnah" || i.id == "model.buzzard"));
+        assert!(p[SPAWN].items.iter().any(|i| i.id == "model.trailerboats1"));
     }
 
     #[test]
