@@ -1652,7 +1652,7 @@ mod tests {
         let ids: Vec<&str> = pages.iter().flat_map(|p| p.items.iter().map(|i| i.id)).collect();
         // Every row but the menu's own and the teleports (the menu's player hook) is the game actions'.
         for id in &ids {
-            let menus = id.starts_with("go.") || id.starts_with("teleport.") || id.starts_with("menu.") || id.starts_with("settings.");
+            let menus = id.starts_with("go.") || id.starts_with("teleport.") || id.starts_with("menu.") || id.starts_with("settings.") || id.starts_with("hdr.");
             assert_eq!(ours(id), !menus, "{id}");
         }
         for id in [
