@@ -19,6 +19,8 @@
 //!
 //! What is found and done goes to `ghst-trainer.log` beside the DLL.
 //!
+//! Modified 2026-11-30 for GHST Trainer 0.2.2: Teleport to waypoint and spawned vehicles on the ground ([`ground`]).
+//!
 //! Modified 2026-11-30 for GHST Trainer 0.2.1: the game's image is told apart by its cheat input function, not by the
 //! DLL flag VIctory sets on it ([`offer_image`]); a [`watchdog`] looks for it among the loaded modules and runs a failed
 //! scan again; the rows say how far start-up got ([`crate::init`]).
@@ -50,6 +52,7 @@ use crate::init::{Init, Next, Stage};
 use crate::log::line as log;
 use crate::mem;
 
+mod ground;
 mod viper;
 pub use viper::configure;
 
@@ -605,9 +608,13 @@ impl Game {
                 let call: unsafe extern "win64" fn(u64) =
                     // SAFETY: the function the title's vehicle cheats call, taken from their code.
                     unsafe { std::mem::transmute(spawn) };
+                let ground = match self.watch_spawn(key, frame) {
+                    Ok(()) => "it is set on the ground when it shows up".to_owned(),
+                    Err(why) => format!("it is left where the game puts it: {why}"),
+                };
                 // SAFETY: what the title's vehicle cheats do on this thread: the spawn with a model's key.
                 unsafe { call(key) };
-                Ok(format!("vehicle {key:#018x} asked of the title's spawn (+{:#x})", spawn - self.base))
+                Ok(format!("vehicle {key:#018x} asked of the title's spawn (+{:#x}); {ground}", spawn - self.base))
             }
             Request::God(on) => {
                 GOD.store(on, Ordering::Relaxed);
@@ -816,6 +823,13 @@ impl Game {
             // SAFETY: forwarded from this function's contract.
             unsafe { self.keep_up(frame) };
         }
+        if ground::busy() {
+            // SAFETY: forwarded from this function's contract.
+            unsafe {
+                self.keep_landing(frame);
+                self.keep_spawn(frame);
+            }
+        }
         if CLOCK_SYNC.load(Ordering::Relaxed) && self.sites.has(CLOCK_SITES) {
             let (hour, minute, second) = local_time();
             if self.clock().is_some_and(|(h, m, _)| (h, m) != (hour, minute)) {
@@ -837,6 +851,7 @@ fn work_waits(frame: u64) -> bool {
         || (GOD.load(Ordering::Relaxed) && frame >= GOD_AT.load(Ordering::Relaxed) + GOD_EVERY)
         || (WORLD_ON.load(Ordering::Relaxed) && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY)
         || viper::keep_due(frame)
+        || ground::busy()
 }
 
 /// How many of the title's updates apart god mode is given to the player again while it is on.

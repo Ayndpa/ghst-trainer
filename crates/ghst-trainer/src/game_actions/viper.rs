@@ -21,7 +21,7 @@ use leonida_menu::tree::{WEAPON_PREFIX, weapon_hash};
 use leonida_sites::engine::{self as eng, Engine, inventory as inv};
 use leonida_sites::sites::Site;
 
-use super::{Game, PLAYER_PED_ID, SET_ENTITY_COORDS, SET_ENTITY_INVINCIBLE, read_u32};
+use super::{Game, PLAYER_PED_ID, SET_ENTITY_INVINCIBLE, read_u32};
 use crate::mem;
 
 // VIper's commands (`viper-layout` `game.rs`), by hash.
@@ -219,9 +219,17 @@ pub fn route(f: Feat) -> Need {
         ),
         Feat::Boost => need(&[], &[E::PedComponent51, E::VehicleFromId, E::PhysicsComponent, E::PhysicsSetVelocity], PED_SITE),
         Feat::Waypoint => need(
-            &[N_PED, ("SET_ENTITY_COORDS", SET_ENTITY_COORDS)],
-            &[E::WaypointMgr, E::HeightmapHeight],
             &[],
+            &[
+                E::WaypointMgr,
+                E::HeightmapHeight,
+                E::GroundZ,
+                E::CollisionRequestAt,
+                E::EntitySetPosition,
+                E::PedComponent51,
+                E::VehicleFromId,
+            ],
+            PED_SITE,
         ),
         Feat::Slow => need(&[], &[E::TimeScaleSet], &[]),
         Feat::Weapon(_) | Feat::Loadout => need(&[], &[E::ItemDefFind, E::ItemDefRegistry, E::InventoryGet, E::InvAddWeapon], PED_SITE),
@@ -278,7 +286,7 @@ fn f32_slot(v: f32) -> u64 {
 
 impl Game {
     /// The address of an engine site.
-    fn eng(&self, site: Engine) -> Result<usize, String> {
+    pub(super) fn eng(&self, site: Engine) -> Result<usize, String> {
         self.engine.get(site).map(|rva| self.base + rva).ok_or_else(|| format!("{} not found", eng::ENGINE_SITES[site as usize].viper))
     }
 
@@ -323,7 +331,7 @@ impl Game {
     ///
     /// # Safety
     /// On the title's thread, from the deferred call.
-    unsafe fn my_vehicle_ptr(&self) -> Result<usize, String> {
+    pub(super) unsafe fn my_vehicle_ptr(&self) -> Result<usize, String> {
         let ped = self.ped().ok_or("there is no player")?;
         let id = read_u32(ped + eng::ENTITY_ID).ok_or("the player's id does not read")?;
         // SAFETY: the title's functions at sites checked by their bytes, with what they take.
@@ -463,29 +471,7 @@ impl Game {
                     set(p, &v);
                     Ok(format!("boost to {BOOST_SPEED} m/s"))
                 }
-                Feat::Waypoint => {
-                    let m = mem::read_u64(self.eng(Engine::WaypointMgr)?).unwrap_or(0) as usize;
-                    let blip = if m == 0 { 0 } else { mem::read_u64(m + eng::waypoint::BLIP).unwrap_or(0) };
-                    let set = if m == 0 { 0 } else { mem::read_vec(m + eng::waypoint::SET_FLAG, 1).map_or(0, |b| b[0]) };
-                    if m == 0 || (blip == 0 && set == 0) {
-                        return Err("there is no waypoint on the map".into());
-                    }
-                    let x = read_u32(m + eng::waypoint::X).map(f32::from_bits).ok_or("the waypoint does not read")?;
-                    let y = read_u32(m + eng::waypoint::Y).map(f32::from_bits).ok_or("the waypoint does not read")?;
-                    if !(x.is_finite() && y.is_finite()) {
-                        return Err("the waypoint is not a place".into());
-                    }
-                    let height: unsafe extern "win64" fn(f32, f32) -> f32 = std::mem::transmute(self.eng(Engine::HeightmapHeight)?);
-                    let ground = height(x, y);
-                    if ground == 0.0 || !ground.is_finite() {
-                        return Err("the map's heights are not loaded yet".into());
-                    }
-                    let z = ground + 1.0;
-                    let me = self.me()?;
-                    let place = [u64::from(x.to_bits()) | u64::from(y.to_bits()) << 32, u64::from(z.to_bits())];
-                    self.native(SET_ENTITY_COORDS, &[me[0], me[1], place[0], place[1], 0, 0, 0, 1, 0])?;
-                    Ok(format!("teleported to the waypoint ({x:.1}, {y:.1}, {z:.1})"))
-                }
+                Feat::Waypoint => self.teleport_to_waypoint(super::FRAMES.load(Ordering::Relaxed)),
                 Feat::Slow => {
                     let at = self.eng(Engine::TimeScaleSet)?;
                     let code = mem::read_vec(at, 16).ok_or("the time scale function does not read")?;
@@ -668,6 +654,10 @@ mod tests {
         }
         assert_eq!(route(Feat::Slow).engine, &[Engine::TimeScaleSet]);
         assert!(route(Feat::Repair).engine.contains(&Engine::VehicleRequestFix));
+        // The waypoint waits for the ground: the probe and the collision request, and moves through the entity's setter.
+        for e in [Engine::WaypointMgr, Engine::GroundZ, Engine::CollisionRequestAt, Engine::EntitySetPosition] {
+            assert!(route(Feat::Waypoint).engine.contains(&e), "{e:?}");
+        }
         assert_eq!(route(Feat::Engine).natives.len(), 6);
     }
 

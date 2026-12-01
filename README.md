@@ -129,8 +129,13 @@ looking for its code, or "scan failed: ..." with what was missing).
   elsewhere; the rest stay dimmed.
 - Invincibility and the Player toggles are re-applied every 60 game updates (a new character after dying or
   switching starts without them).
-- Teleport to waypoint lands 1 m above the terrain height map; inside a building or under a bridge you may land
-  on the roof or under the deck.
+- Teleport to waypoint takes your vehicle (with you in it) if you're in one, else you. It holds you high above the
+  waypoint while the game loads the ground there (up to about 5 s), then sets you 1 m above the first surface a
+  downward probe finds, which under a bridge or in a building is the deck or the roof. If the ground doesn't load in
+  time you're set on the terrain height map instead.
+- A spawned vehicle is found the moment it is in the world, settled on its wheels by the game's own function, and
+  set down onto the ground if it is still more than 1.5 m up. If it doesn't show up within about 5 s, it is left
+  where the game put it (the log says so).
 - In true exclusive fullscreen the menu wouldn't show, but VIctory only uses windowed and borderless modes.
 - Pad buttons are hidden from the game only on the XInput path. With `VICTORY_GAMEPAD_SHIM=1` or a PlayStation pad
   (read over HID), the d-pad, A and B still reach the game while the menu is open.
@@ -143,6 +148,9 @@ Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf`
 1.0.2.1 executable. The unit tests and the Windows build run in CI on every push. The game actions follow Mandy's
 (tested in Mandy's runtime) and VIper's runtime; this DLL itself hasn't been played in the game by its authors
 yet, so the VIper rows are untested in-game here.
+
+v0.2.2 puts spawned vehicles on the ground and redoes Teleport to waypoint as VIper's runtime does it (see Known
+risks); both log each step (`spawn:` and `teleport:` lines).
 
 v0.2.1 fixes v0.2.0's game rows staying on "Not yet: the title has not been mapped (still starting)": VIctory sets the
 DLL flag on its copy of the game's executable (`crates/victory-loader/src/prepare.rs`), and v0.2.0 (like every

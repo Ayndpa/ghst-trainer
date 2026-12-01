@@ -24,6 +24,7 @@ pub mod log;
 #[cfg(windows)]
 mod mem;
 pub mod overlay;
+pub mod place;
 pub mod vehicles;
 
 #[cfg(windows)]

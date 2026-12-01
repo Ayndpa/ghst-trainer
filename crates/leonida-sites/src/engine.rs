@@ -1,5 +1,6 @@
 //! The title's own engine functions and globals VIper's trainer uses for what no native does (infinite stamina,
-//! fast run, infinite ammo, giving weapons, the map waypoint, slow motion), at the addresses VIper's
+//! fast run, infinite ammo, giving weapons, the map waypoint and the ground under it, putting a spawned vehicle on the
+//! ground, slow motion), at the addresses VIper's
 //! `viper-layout` gives for the 1.0.2.1 executable (viper-community/viper, `crates/viper-layout/src/game.rs`,
 //! GPL-3.0-or-later), each with the bytes VIper checks there.
 //!
@@ -61,9 +62,23 @@ pub enum Engine {
     PhysicsComponent,
     /// `void (PhysicsComp*, const float4* velocity)`: m/s, world axes.
     PhysicsSetVelocity,
+    /// Global: the vehicle pool (from `VehicleFromEntityId`'s `mov rdx, [rip + X]`; the [`pool`] layout).
+    VehiclePool,
+    /// `bool GetGroundZAndNormal(const float4* pos (16-aligned), f32* z, float4* normal)`: a downward probe against
+    /// loaded collision, from `pos`.
+    GroundZ,
+    /// `void RequestCollisionAt(const float4* pos (16-aligned))`: a one-shot collision request, repeated while waiting.
+    CollisionRequestAt,
+    /// `void Vehicle_PlaceOnGroundProperly(CVehicle*)`: the vehicle settled on its wheels on the ground.
+    VehiclePlaceOnGround,
+    /// `void CEntity::SetPosition(CEntity*, const float4*, u8 world, u8 physics, u8 warp)` (peds use it), and
+    /// the vehicles' override (moves the vehicle with whoever is in it): reached through [`VT_SET_POSITION`] and only
+    /// called when that slot holds one of them.
+    EntitySetPosition,
+    VehicleSetPosition,
 }
 
-pub const ENGINE: usize = Engine::PhysicsSetVelocity as usize + 1;
+pub const ENGINE: usize = Engine::VehicleSetPosition as usize + 1;
 
 /// Where the hooked call is: 12 bytes before the cheat input function (`call +7; mov al, 1; add rsp, 28h; ret`).
 pub const HOOK_CALL_BEFORE_PAD_INPUT: usize = 12;
@@ -97,6 +112,23 @@ pub mod inventory {
     pub const SLOT_NONE: u32 = 0xA121_2100;
     pub const REASON_PICKUP: u32 = 0xBC93_F7C8;
     pub const CALLBACK_SIZE: usize = 0x70;
+}
+/// An entity's archetype (whose 64-bit model hash is at [`ARCHETYPE_MODEL_HASH`]), its packed position
+/// (`f32 x rem, f32 y rem, f32 z, i16 cell x, i16 cell y`; world = rem + [`POSITION_CELL`] * cell), its world slot
+/// (`(slot & 0xFFFE) == 0x7FFE`: not in the world yet) and the vtable slot of its position setter.
+pub const ENTITY_ARCHETYPE: usize = 0x20;
+pub const ARCHETYPE_MODEL_HASH: usize = 0x60;
+pub const ENTITY_POSITION: usize = 0x70;
+pub const POSITION_CELL: f32 = 32.0;
+pub const ENTITY_WORLD_SLOT: usize = 0xA4;
+pub const VT_SET_POSITION: usize = 0x178;
+/// An entity pool: storage, stride and capacity; `u32 flags[capacity]`, a slot live when `(live_mask & !flags[i]) == 0`.
+pub mod pool {
+    pub const STORAGE: usize = 0x00;
+    pub const STRIDE: usize = 0x08;
+    pub const CAPACITY: usize = 0x0C;
+    pub const FLAGS: usize = 0x28;
+    pub const LIVE_MASK: usize = 0x30;
 }
 pub mod waypoint {
     pub const BLIP: usize = 0x08;
@@ -259,6 +291,49 @@ pub const ENGINE_SITES: [EngineSite; ENGINE] = [
         0x001E_3B80,
         "56 57 48 83 EC 48 48 8B 41 08 48 89 CE 48 89 D7 48 83 E0 F0 48 8B 48 38",
         "56 57 48 83 EC 48 48 8B 41 08 48 89 CE 48 89 D7 48 83 E0 F0 48 8B 48 38",
+    ),
+    EngineSite {
+        site: Engine::VehiclePool,
+        viper: "VEHICLE_FROM_ID (VEHICLE_POOL)",
+        rva: 0x00BC_0170,
+        bytes: "81 F9 FF FF 01 00 75 03 31 C0 C3 48 8B 15 46 E7 FF 09",
+        pattern: "81 F9 FF FF 01 00 75 03 31 C0 C3 48 8B 15 ?? ?? ?? ??",
+        global: Some((14, 18)),
+    },
+    site(
+        Engine::GroundZ,
+        "GROUND_Z",
+        0x019A_FE80,
+        "56 57 48 83 EC 38 C5 F8 28 01 C4 E2 79 18 0D B9 70 61 04 C4 E2 79 18 15",
+        "56 57 48 83 EC 38 C5 F8 28 01 C4 E2 79 18 0D ?? ?? ?? ?? C4 E2 79 18 15",
+    ),
+    site(
+        Engine::CollisionRequestAt,
+        "COLLISION_REQUEST_AT",
+        0x0446_BD00,
+        "48 89 CA 48 8D 0D E6 BB 98 05 E9 D1 FC 7A FC CC",
+        "48 89 CA 48 8D 0D ?? ?? ?? ?? E9 ?? ?? ?? ?? CC",
+    ),
+    site(
+        Engine::VehiclePlaceOnGround,
+        "VEHICLE_PLACE_ON_GROUND",
+        0x01CC_8570,
+        "56 53 48 81 EC 18 01 00 00 C5 FA 10 05 57 E9 2F 04 C5 FB 10 0D 37 16 49",
+        "56 53 48 81 EC 18 01 00 00 C5 FA 10 05 ?? ?? ?? ?? C5 FB 10 0D ?? ?? ??",
+    ),
+    site(
+        Engine::EntitySetPosition,
+        "ENTITY_SET_POSITION",
+        0x052A_E150,
+        "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 58 40 8A AC 24 C0 00 00 00",
+        "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 58 40 8A AC 24 C0 00 00 00",
+    ),
+    site(
+        Engine::VehicleSetPosition,
+        "VEHICLE_SET_POSITION",
+        0x01A5_7430,
+        "56 57 53 48 81 EC 90 00 00 00 8A 9C 24 D0 00 00 00 44 88 44 24 30 44 88",
+        "56 57 53 48 81 EC 90 00 00 00 8A 9C 24 D0 00 00 00 44 88 44 24 30 44 88",
     ),
 ];
 
