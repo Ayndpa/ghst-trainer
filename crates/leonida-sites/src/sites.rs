@@ -1,5 +1,5 @@
 //! Where the title's own code for the trainer menu's game actions is (Mandy's `docs/mod-menu.md`, "Game
-//! actions"). The hook that runs them once a frame on the title's own thread is the DLL's (`leonida-trainer`,
+//! actions"). The hook that runs them once a frame on the title's own thread is the DLL's (`ghst-trainer`,
 //! `hook.rs`), which uses [`far_jump`] and [`call_distance`] from here.
 //!
 //! The title has a cheat system of its own: a function reads the pad once a frame (a step of the title's update

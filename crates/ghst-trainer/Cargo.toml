@@ -1,6 +1,6 @@
 [package]
-name = "leonida-trainer"
-description = "Mandy's F4 trainer menu as a drop-in mod DLL for VIctory-NVIDIA's mods folder."
+name = "ghst-trainer"
+description = "GHST Trainer: a VIper-style trainer menu as a drop-in mod DLL for VIctory-NVIDIA's mods folder."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

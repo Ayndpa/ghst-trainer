@@ -23,6 +23,8 @@ pub struct SectionInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageInfo {
     pub size_of_image: u32,
+    /// The file header's `TimeDateStamp`: which build of the title this is (1.0.2.1 is `0x6AF783D4`).
+    pub timestamp: u32,
     /// `IMAGE_FILE_DLL` is set: a DLL, not the title's executable.
     pub is_dll: bool,
     pub sections: Vec<SectionInfo>,
@@ -49,6 +51,7 @@ impl ImageInfo {
         let file_header = nt + 4;
         let sections = usize::from(u16_at(bytes, file_header + 2)?);
         let is_dll = u16_at(bytes, file_header + 18)? & 0x2000 != 0;
+        let timestamp = u32_at(bytes, file_header + 4)?;
         let optional_size = usize::from(u16_at(bytes, file_header + 16)?);
         let optional = file_header + 20;
         if u16_at(bytes, optional)? != PE32_PLUS {
@@ -71,7 +74,7 @@ impl ImageInfo {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(ImageInfo { size_of_image, is_dll, sections })
+        Some(ImageInfo { size_of_image, timestamp, is_dll, sections })
     }
 }
 
@@ -86,6 +89,7 @@ pub(crate) mod tests {
         b[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
         b[0x80..0x84].copy_from_slice(b"PE\0\0");
         b[0x86..0x88].copy_from_slice(&(sections.len() as u16).to_le_bytes());
+        b[0x88..0x8C].copy_from_slice(&0x6AF7_83D4u32.to_le_bytes());
         b[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes());
         b[0x98..0x9A].copy_from_slice(&PE32_PLUS.to_le_bytes());
         b[0x98 + 56..0x98 + 60].copy_from_slice(&size.to_le_bytes());
@@ -106,6 +110,7 @@ pub(crate) mod tests {
         let b = headers(0x5000, &[(".text", 0x1000, 0x2345, SCN_MEM_EXECUTE | 0x20), (".pdata", 0x4000, 0x30, 0x4000_0040)]);
         let info = ImageInfo::parse(&b).unwrap();
         assert_eq!(info.size_of_image, 0x5000);
+        assert_eq!(info.timestamp, 0x6AF7_83D4);
         assert_eq!(info.sections.len(), 2);
         assert_eq!(info.sections[0].name, ".text");
         assert_eq!((info.sections[0].rva, info.sections[0].virtual_size), (0x1000, 0x2345));

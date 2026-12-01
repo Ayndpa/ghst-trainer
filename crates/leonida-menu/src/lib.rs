@@ -1,6 +1,6 @@
 //! Leonida's in-game trainer menu (`VICTORY_TRAINER=0` turns it off; F4, or
 //! RB with d-pad Left, opens and closes it; `VICTORY_TRAINER_OPEN=1` starts
-//! it open). In leonida-trainer it is drawn by the DLL's own overlay window
+//! it open). In ghst-trainer it is drawn by the DLL's own overlay window
 //! over VIctory-NVIDIA's game window.
 //!
 //! - [`model`]: pages, items, the cursor and its back stack.
@@ -22,6 +22,9 @@
 //! 17d47959, d3d12/crates/leonida-menu/src/lib.rs (GPL-3.0-or-later).
 
 pub mod actions;
+pub mod catalog;
+pub mod config;
+pub mod hotkeys;
 mod app;
 pub mod font;
 #[cfg(windows)]

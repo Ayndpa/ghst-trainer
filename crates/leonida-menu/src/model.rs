@@ -263,6 +263,10 @@ impl Menu {
                     return false;
                 };
                 let forward = input == Input::Right;
+                // On a row without a value, Left and Right turn a page of a long list.
+                if !matches!(item.kind, Kind::Number { .. } | Kind::Choice(_)) {
+                    return self.turn_page(forward);
+                }
                 let value = match (&item.kind, backend.value(item.id)) {
                     (Kind::Number { min, max, step, .. }, Value::Number(v)) => {
                         let v = if forward { v + step } else { v - step };
@@ -335,6 +339,23 @@ impl Menu {
             Ok(None) => None,
             Err(why) => Some((why, true)),
         };
+    }
+
+    /// Moves the selection a screenful down (or up) a page longer than the screen; whether it moved.
+    fn turn_page(&mut self, forward: bool) -> bool {
+        let (count, visible) = (self.page().items.len(), self.visible);
+        if count <= visible {
+            return false;
+        }
+        let c = self.cursor_mut();
+        let to = if forward { (c.selected + visible).min(count - 1) } else { c.selected.saturating_sub(visible) };
+        if to == c.selected {
+            return false;
+        }
+        c.selected = to;
+        self.scroll_to_selection();
+        self.message = None;
+        true
     }
 
     /// Keeps the selected item among the rows shown.
@@ -676,5 +697,39 @@ mod tests {
         assert_eq!(v.rows[0].right, Right::Submenu);
         assert_eq!(v.caption, "MAIN");
         assert_eq!(v.rows[4].right, Right::Nothing);
+    }
+
+    #[test]
+    fn left_and_right_turn_a_page_of_a_long_list() {
+        let (mut m, mut b) = (menu(), Fake::default());
+        // On an action Right turns the page (to the last row here), and does not act.
+        for _ in 0..4 {
+            m.handle(Input::Down, &mut b);
+        }
+        assert_eq!(m.selected().unwrap().id, "a");
+        assert!(m.handle(Input::Right, &mut b));
+        assert_eq!(m.selected().unwrap().id, "xa");
+        assert!(b.done.is_empty(), "nothing is done by a page turn");
+        // A page that fits the screen does not turn.
+        let mut short = Menu::new(vec![Page { title: "P", items: vec![Item::new("a", "A", "", Kind::Action)] }], 5);
+        short.handle(Input::Toggle, &mut b);
+        assert!(!short.handle(Input::Right, &mut b) && !short.handle(Input::Left, &mut b));
+        // The sub page has 12 rows and shows 5.
+        let mut m = menu();
+        m.handle(Input::Select, &mut b);
+        assert!(m.handle(Input::Right, &mut b));
+        assert_eq!(m.cursor().selected, 5);
+        assert!(m.handle(Input::Right, &mut b));
+        assert!(m.handle(Input::Right, &mut b));
+        assert_eq!(m.cursor().selected, 11, "the last row, not past it");
+        assert!(!m.handle(Input::Right, &mut b));
+        assert!(m.handle(Input::Left, &mut b));
+        assert_eq!(m.cursor().selected, 6);
+        let v = m.view(&b);
+        assert!(v.rows.len() <= 5 && v.highlight < v.rows.len());
+        m.handle(Input::Left, &mut b);
+        m.handle(Input::Left, &mut b);
+        assert_eq!(m.cursor().selected, 0);
+        assert!(b.done.is_empty());
     }
 }

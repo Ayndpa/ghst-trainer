@@ -54,7 +54,7 @@ mod imp {
 
     /// Starts the overlay's thread.
     pub fn start() {
-        if std::thread::Builder::new().name("leonida-trainer-overlay".into()).spawn(run).is_err() {
+        if std::thread::Builder::new().name("ghst-trainer-overlay".into()).spawn(run).is_err() {
             log("overlay: its thread could not be started; the menu cannot be seen");
         }
     }
@@ -114,7 +114,7 @@ mod imp {
     }
 
     fn create() -> Option<HWND> {
-        let class = windows_sys::w!("LeonidaTrainerOverlay");
+        let class = windows_sys::w!("GhstTrainerOverlay");
         // SAFETY: a class of the system's default window procedure; the names are static.
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
@@ -128,7 +128,7 @@ mod imp {
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                 class,
-                windows_sys::w!("leonida-trainer"),
+                windows_sys::w!("GHST Trainer"),
                 WS_POPUP,
                 0,
                 0,

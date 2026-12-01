@@ -1,7 +1,8 @@
-//! The menu as pixels, painted on the CPU when it changes. The look is the
-//! classic single-player trainer's: a blue banner with the title in a
-//! script face, a black bar with the page's caption and `n / N`, the rows
-//! (dark with light text; the selected one light with dark text), a bar
+//! The menu as pixels, painted on the CPU when it changes. GHST Trainer's
+//! look: a dark theme with a purple accent, laid out as VIper's menu is: a
+//! purple banner with "GHST Trainer" in a script face, a near-black bar with
+//! the page's caption and `n / N`, the rows (see-through dark with light
+//! text; the selected one purple with white text and a lighter edge), a bar
 //! with the scroll arrows and a box with the selected item's help.
 //!
 //! Two layers are painted side by side: every row as unselected, and every
@@ -32,18 +33,20 @@ const HELP_LINES: usize = 3;
 /// Straight RGBA.
 pub(crate) type Colour = [u8; 4];
 
-const BANNER_TOP: Colour = [44, 112, 222, 255];
-const BANNER_BOTTOM: Colour = [10, 38, 118, 255];
-const BAR: Colour = [0, 0, 0, 240];
-const CAPTION: Colour = [112, 192, 255, 255];
+const BANNER_TOP: Colour = [124, 58, 237, 255];
+const BANNER_BOTTOM: Colour = [40, 12, 92, 255];
+const BAR: Colour = [8, 6, 14, 235];
+const CAPTION: Colour = [192, 162, 255, 255];
 const WHITE: Colour = [255, 255, 255, 255];
-const ROW_DARK: Colour = [14, 17, 24, 205];
-const ROW_LIGHT: Colour = [238, 238, 238, 255];
-const TEXT_DARK: Colour = [12, 12, 14, 255];
-const DIM_ON_DARK: Colour = [128, 132, 140, 255];
-const DIM_ON_LIGHT: Colour = [120, 120, 124, 255];
-const TOGGLE_ON: Colour = [84, 200, 120, 255];
-const HELP_BOX: Colour = [0, 0, 0, 205];
+const ROW_DARK: Colour = [14, 12, 20, 205];
+const ROW_SELECTED: Colour = [109, 40, 217, 240];
+const TEXT_SELECTED: Colour = [255, 255, 255, 255];
+const DIM_ON_DARK: Colour = [120, 112, 138, 255];
+const DIM_ON_SELECTED: Colour = [200, 184, 232, 255];
+const TOGGLE_ON: Colour = [168, 120, 255, 255];
+const HELP_BOX: Colour = [8, 6, 14, 205];
+/// The selected row's lighter left edge.
+const ACCENT: Colour = [196, 170, 255, 255];
 const WARN: Colour = [255, 192, 84, 255];
 
 /// The faces at one scale.
@@ -301,7 +304,7 @@ pub fn paint(view: &View, fonts: &Fonts) -> Layers {
         c.banner(0, 0, width, header);
         // A darker line under the banner.
         c.fill(0, header - px(2.0).max(1), width, header, [0, 0, 0, 90]);
-        let title = "Leonida";
+        let title = "GHST Trainer";
         let tw = fonts.script.measure(title);
         let ty = baseline(&fonts.script, 0, header) + px(2.0);
         let shadow = px(2.0).max(1);
@@ -310,7 +313,7 @@ pub fn paint(view: &View, fonts: &Fonts) -> Layers {
             (width - tw) / 2 + shadow,
             ty + shadow,
             title,
-            [0, 0, 20, 140],
+            [20, 0, 40, 140],
         );
         c.text(&fonts.script, (width - tw) / 2, ty, title, WHITE);
 
@@ -323,12 +326,15 @@ pub fn paint(view: &View, fonts: &Fonts) -> Layers {
         for (i, r) in view.rows.iter().enumerate() {
             let top = rows_top + i as i32 * row;
             let (bg, fg, dim) = if selected {
-                (ROW_LIGHT, TEXT_DARK, DIM_ON_LIGHT)
+                (ROW_SELECTED, TEXT_SELECTED, DIM_ON_SELECTED)
             } else {
                 (ROW_DARK, WHITE, DIM_ON_DARK)
             };
             let fg = if r.enabled { fg } else { dim };
             c.fill(0, top, width, top + row, bg);
+            if selected {
+                c.fill(0, top, px(4.0).max(2), top + row, ACCENT);
+            }
             let y = baseline(&fonts.body, top, row);
             c.text(&fonts.body, pad, y, &r.label, fg);
             let right = width - pad;
@@ -344,7 +350,11 @@ pub fn paint(view: &View, fonts: &Fonts) -> Layers {
                     c.outline(x1 - size, y0, x1, y0 + size, px(2.0).max(1), fg);
                     if *on {
                         let inset = px(4.0).max(2);
-                        let fill = if r.enabled { TOGGLE_ON } else { dim };
+                        let fill = match (r.enabled, selected) {
+                            (false, _) => dim,
+                            (true, true) => WHITE,
+                            (true, false) => TOGGLE_ON,
+                        };
                         c.fill(
                             x1 - size + inset,
                             y0 + inset,
@@ -475,20 +485,23 @@ mod tests {
     }
 
     #[test]
-    fn rows_are_dark_unselected_and_light_selected() {
+    fn rows_are_dark_unselected_and_purple_selected() {
         let l = paint(&view(), &Fonts::new(&Dots, 1.0));
         // Near the right edge of the first row, where there is no text.
         let (x, y) = (200, l.rows_top + 4);
         let dark = at(&l, 0, x, y);
-        let light = at(&l, 1, x, y);
-        assert!(dark[0] < 40 && dark[3] > 150 && dark[3] < 255, "{dark:?}");
-        assert!(light[0] > 200 && light[3] == 255, "{light:?}");
+        let purple = at(&l, 1, x, y);
+        assert!(dark[0] < 40 && dark[2] < 40 && dark[3] > 150 && dark[3] < 255, "{dark:?}");
+        assert!(purple[2] > 180 && purple[0] > 80 && purple[1] < 60 && purple[3] >= 230, "{purple:?}");
+        // The selected row's lighter left edge.
+        let edge = at(&l, 1, 1, y);
+        assert!(edge[1] > 150, "{edge:?}");
         // The banner and the bar are the same in both layers.
         assert_eq!(at(&l, 0, 5, 5), at(&l, 1, 5, 5));
-        assert_eq!(at(&l, 0, 5, l.rows_top - 3), [0, 0, 0, 240]);
-        // The banner is blue.
+        assert_eq!(at(&l, 0, 5, l.rows_top - 3), [7, 5, 12, 235]);
+        // The banner is purple: much blue, some red, little green.
         let b = at(&l, 0, 400, 100);
-        assert!(b[2] > b[0] + 40, "{b:?}");
+        assert!(b[2] > b[1] + 60 && b[0] > b[1], "{b:?}");
     }
 
     #[test]
@@ -496,8 +509,9 @@ mod tests {
         let l = paint(&view(), &Fonts::new(&Dots, 1.0));
         let rgb = l.over([0, 0, 0, 255]);
         let pixel = |x: u32, y: u32| rgb[((y * l.width + x) * 4) as usize];
-        assert!(pixel(200, l.band_top() + 2) > 200);
-        assert!(pixel(200, l.rows_top + 2) < 40);
+        let blue = |x: u32, y: u32| rgb[((y * l.width + x) * 4 + 2) as usize];
+        assert!(blue(200, l.band_top() + 2) > 180 && pixel(200, l.band_top() + 2) > 80);
+        assert!(pixel(200, l.rows_top + 2) < 40 && blue(200, l.rows_top + 2) < 40);
     }
 
     #[test]

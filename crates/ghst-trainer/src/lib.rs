@@ -1,16 +1,17 @@
-//! leonida-trainer: Mandy's F4 trainer menu as a drop-in DLL for VIctory-NVIDIA. VIctory loads every DLL in
+//! GHST Trainer: VIper's trainer menu, on Mandy's F4 trainer, as a drop-in DLL for VIctory-NVIDIA. VIctory loads every DLL in
 //! `%LOCALAPPDATA%\victory\mods` before the title runs (`apps/victory/src/play.rs`, `load_mods`); this one, on
 //! load:
 //!
-//! 1. starts its log, `leonida-trainer.log` beside the DLL ([`log`]);
-//! 2. keeps the menu's keys and pad buttons from the title while it is open ([`keys`]);
+//! 1. starts its log, `ghst-trainer.log` beside the DLL ([`log`]);
+//! 2. reads `ghst-trainer.ini` (hotkeys, F5's vehicle, F6's weapons) and keeps the menu's keys and pad buttons
+//!    from the title while it is open ([`keys`]);
 //! 3. waits for VIctory to map the title and then finds and hooks the title's code ([`hook`],
 //!    [`game_actions`]);
 //! 4. starts the menu's thread (`leonida_menu`) and the window it is shown in ([`overlay`]).
 //!
 //! `VICTORY_TRAINER=0` turns all of it off; deleting the DLL removes it.
 //!
-//! Copyright (C) 2026 the leonida-trainer authors, after ProjectLeonida/mandy (see NOTICE.md).
+//! Copyright (C) 2026 the ghst-trainer authors, after ProjectLeonida/mandy (see NOTICE.md).
 //! GPL-3.0-or-later.
 
 #[cfg(windows)]
@@ -59,10 +60,34 @@ mod dll {
         game_actions::teleport(to)
     }
 
+    /// `ghst-trainer.ini` beside the DLL: the hotkeys, F5's vehicle and F6's weapons (the defaults without it).
+    fn load_config(dir: &std::path::Path) {
+        let file = dir.join(leonida_menu::config::FILE_NAME);
+        let config = match std::fs::read_to_string(&file) {
+            Ok(text) => {
+                let (config, notes) = leonida_menu::config::parse(&text);
+                for note in notes {
+                    log(&format!("{}: {note}", leonida_menu::config::FILE_NAME));
+                }
+                log(&format!("{} read", file.display()));
+                config
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => leonida_menu::config::Config::default(),
+            Err(e) => {
+                log(&format!("{} not read ({e}); the defaults are used", file.display()));
+                leonida_menu::config::Config::default()
+            }
+        };
+        log(&format!("hotkeys: F4 menu; {}", config.keys.describe()));
+        leonida_menu::hotkeys::configure(config.keys.clone());
+        game_actions::configure(config);
+    }
+
     fn attach(module: HINSTANCE) {
         let Some(dir) = folder(module) else { return };
         crate::log::init(&dir.join(crate::log::FILE_NAME));
-        log(&format!("leonida-trainer {} loaded from {}", env!("CARGO_PKG_VERSION"), dir.display()));
+        knobs::provide_log(crate::log::line);
+        log(&format!("ghst-trainer {} loaded from {}", env!("CARGO_PKG_VERSION"), dir.display()));
         if !leonida_menu::enabled() {
             log("VICTORY_TRAINER=0: off; nothing of the title or of VIctory is changed");
             return;
@@ -74,6 +99,7 @@ mod dll {
         if let Some(models) = models {
             leonida_menu::tree::set_vehicle_models(&models);
         }
+        load_config(&dir);
         keys::install();
         game_actions::provide();
         knobs::provide_player(PlayerHook {

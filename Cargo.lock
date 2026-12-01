@@ -3,24 +3,24 @@
 version = 4
 
 [[package]]
+name = "ghst-trainer"
+version = "0.2.0"
+dependencies = [
+ "leonida-menu",
+ "leonida-sites",
+ "windows-sys",
+]
+
+[[package]]
 name = "leonida-menu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "windows-sys",
 ]
 
 [[package]]
 name = "leonida-sites"
-version = "0.1.0"
-
-[[package]]
-name = "leonida-trainer"
-version = "0.1.0"
-dependencies = [
- "leonida-menu",
- "leonida-sites",
- "windows-sys",
-]
+version = "0.2.0"
 
 [[package]]
 name = "windows-link"

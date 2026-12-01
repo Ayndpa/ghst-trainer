@@ -25,7 +25,7 @@ pub trait GameActions: Send {
 }
 
 /// The reason given while the DLL lends no game hook.
-pub const NOT_YET: &str = "Not available: the title's code was not found or not hooked in this run (see leonida-trainer.log).";
+pub const NOT_YET: &str = "Not available: the title's code was not found or not hooked in this run (see ghst-trainer.log).";
 
 /// No game features.
 pub struct NotYet;

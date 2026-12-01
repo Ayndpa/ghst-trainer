@@ -6,6 +6,7 @@
 //! `natives` is d3d12/crates/leonida-loader/src/natives.rs and `pattern` the `Pattern` of vipatch.rs, each modified
 //! as its header says. `pe` is new.
 
+pub mod engine;
 pub mod natives;
 pub mod pattern;
 pub mod pe;

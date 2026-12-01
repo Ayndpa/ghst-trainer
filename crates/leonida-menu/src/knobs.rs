@@ -48,7 +48,7 @@ pub(crate) fn set_work(bit: u32, on: bool) {
 }
 
 /// What the DLL can do with the local player (through the title's own
-/// natives, `leonida-trainer`'s `game_actions`), for the Teleport page. Set
+/// natives, `ghst-trainer`'s `game_actions`), for the Teleport page. Set
 /// once; without it every teleport says it is not available.
 pub struct PlayerHook {
     /// `Ok` when the player's position can be found now, else why not.
@@ -76,7 +76,7 @@ pub fn player() -> Option<&'static PlayerHook> {
 }
 
 /// What the DLL can do in the title itself, through the title's own code on the title's own thread
-/// (`leonida-trainer`'s `game_actions`): wanted level, time of day, weather, the title's cheats. Each answers `None` for an item that is not its own, and the menu then asks elsewhere.
+/// (`ghst-trainer`'s `game_actions`): wanted level, time of day, weather, the title's cheats. Each answers `None` for an item that is not its own, and the menu then asks elsewhere.
 pub struct GameHook {
     /// `Ok` when the item can work now, else why not.
     pub available: fn(id: &str) -> Option<Result<(), String>>,
@@ -102,7 +102,21 @@ pub fn game() -> Option<&'static GameHook> {
 }
 
 /// Why nothing can be done with the player.
-pub const NO_PLAYER: &str = "Not available: the title's code for the player was not found in this run (see leonida-trainer.log).";
+pub const NO_PLAYER: &str = "Not available: the title's code for the player was not found in this run (see ghst-trainer.log).";
+
+static LOG: OnceLock<fn(&str)> = OnceLock::new();
+
+/// Where the menu's lines for the log go: the DLL's log (once; later calls change nothing).
+pub fn provide_log(log: fn(&str)) {
+    let _ = LOG.set(log);
+}
+
+/// A line for the DLL's log (nothing before [`provide_log`]).
+pub fn log(text: &str) {
+    if let Some(log) = LOG.get() {
+        log(text);
+    }
+}
 
 /// Tests that change these settings take turns.
 #[cfg(test)]

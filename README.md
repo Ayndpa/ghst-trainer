@@ -1,60 +1,95 @@
-# leonida-trainer
+# GHST Trainer
 
-The F4 trainer menu from [Mandy](https://github.com/ProjectLeonida/mandy) (by NotRexed), as a drop-in mod DLL for
-[VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA). You don't patch VIctory: VIctory loads every
-DLL in its mods folder before the game starts.
+A trainer menu for GTA VI on [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA), as a drop-in mod
+DLL: [VIper](https://github.com/viper-community/viper)'s trainer menu (its pages, rows and hotkeys) on the F4 menu
+from [Mandy](https://github.com/ProjectLeonida/mandy), with a dark theme and a purple accent. You don't patch
+VIctory: VIctory loads every DLL in its mods folder before the game starts.
 
 Single player only. It doesn't contain or download any game files, and it doesn't go online.
 
+Repository: <https://github.com/yrndeen/ghst-trainer> (formerly `yrndeen/leonida-trainer`; the old URL redirects).
+
 ## Install
 
-1. Get `leonida-trainer.dll` from the latest [build](../../actions/workflows/build.yml) (the `leonida-trainer`
-   artifact) or from a [release](../../releases).
+1. Get `ghst-trainer.dll` from the latest [release](https://github.com/yrndeen/ghst-trainer/releases/latest) (or the
+   `ghst-trainer` artifact of the latest [build](https://github.com/yrndeen/ghst-trainer/actions/workflows/build.yml)).
 2. Copy it to `%LOCALAPPDATA%\victory\mods` (paste that into Explorer's address bar; create the `mods` folder if
    it isn't there). If you set `VICTORY_HOME`, use `%VICTORY_HOME%\mods` instead.
-3. Start the game through VIctory as usual. VIctory's console should say `Mod leonida-trainer loaded (...)`.
+   **If you had `leonida-trainer.dll` there, delete it**: two trainers would both hook the game.
+3. Optional: copy `ghst-trainer.example.ini` beside it as `ghst-trainer.ini` to change the hotkeys, F5's vehicle
+   and F6's weapons.
+4. Start the game through VIctory as usual. VIctory's console should say `Mod ghst-trainer loaded (...)`.
 
-**Uninstall:** delete `leonida-trainer.dll` from the mods folder. Nothing else is changed: no game files, no
-settings and no VIctory files.
+**Uninstall:** delete `ghst-trainer.dll` (and `ghst-trainer.ini`, `ghst-trainer.log` if there) from the mods
+folder. Nothing else is changed: no game files, no settings and no VIctory files.
 
-## Keys
+## Menu keys
 
 | Key | Pad | What it does |
 |---|---|---|
 | **F4** | RB + d-pad left | Open or close the menu |
 | **Up / Down** (or numpad 8 / 2) | d-pad up / down | Move |
-| **Left / Right** (or numpad 4 / 6) | d-pad left / right | Change a value |
+| **Left / Right** (or numpad 4 / 6) | d-pad left / right | Change a value; on a long list, a page up or down |
 | **Enter** (or numpad 5) | A | Select or switch on and off |
 | **Backspace** (or numpad 0) | B | Go back |
+| **F1** | | Closes GHST's menu, so VIctory's own F1 menu gets the keys |
 
 While the menu is open the game doesn't see these keys and buttons, so the arrows don't move the camera or the
-character. Everything else (WASD, the mouse) still reaches the game. A key that closed the menu stays hidden from
-the game until you let it go.
+character. Everything else (WASD, the mouse, every other key) still reaches the game and VIctory. A key that closed
+the menu stays hidden from the game until you let it go. While the menu is closed nothing is hidden.
+
+## Hotkeys
+
+VIper's trainer hotkeys, moved off the keys VIctory uses itself (F1, F2, F3, F7, F8, F9, `[`, `]`). They work with
+the menu closed, are never hidden from the game, and can be changed or switched off in `ghst-trainer.ini`.
+
+| GHST key | VIper's key | What it does |
+|---|---|---|
+| **F5** | F5 | Spawn the vehicle set in `ghst-trainer.ini` (default `sanchez`) |
+| **F6** | F6 | Give the weapons set in `ghst-trainer.ini` (default: Duke 1922, Wortham W-14, Kozlov KZ-59, Fortune & Son Moreland 850, Wortham W-10) |
+| **Shift+F5** | F7 | Clear wanted level |
+| **Shift+F6** | F8 | Never wanted (on/off) |
+| **Shift+F10** | F9 | Invincible (on/off) |
+| **F10** | F10 | Spawn companion (dimmed: not ported yet) |
+| **F11** | F11 | Spawn prop (dimmed: not ported yet) |
+| **F12** | F12 | Inspect: what the trainer sees, into the log |
+| **Shift+F12** | Shift+F12 | What am I looking at (dimmed: not ported yet) |
 
 ## What's in the menu
 
-| Page | Items |
+VIper's layout: **Spawn vehicle**, **Player**, **Vehicle**, **Weapons**, **World**, then **Settings**.
+
+| Page | Rows |
 |---|---|
-| Player | God mode, Never wanted, Wanted level 0–5, Clear wanted level, Heal and armour |
-| Vehicle | Spawn vehicle (the game's nine vehicle cheats), Spawn by model name |
-| Time | Hour, Hour forward, Hour back, Clock paused, Sync with system |
-| Weather | Weather (9 types), Freeze weather |
-| Teleport | Save position, Saved position, Forward 10 m |
-| Settings | Menu size, About |
+| Spawn vehicle | All 340 vehicle models by the names the game shows (plus any in `ghst-trainer-vehicles.txt`) |
+| Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, Bulletproof, Fireproof, Explosion-proof, No fall damage, No ragdoll, Wanted level, Clear wanted level, Never wanted; Character, Relationship status, Criminal status (dimmed) |
+| Vehicle | Repair & clean, Boost, Invincible vehicle, Engine, More power; Flip upright (dimmed) |
+| Weapons | Give loadout (F6), then 57 weapons by group |
+| World | Teleport to waypoint, Morning / Noon / Evening / Night, Freeze time, Weather (15 types, Natural, Freeze), Slow motion, Time of day, Teleport (save, load, forward 10 m), Inspect; Clear area, Skip mission, Skip checkpoint, Skip cutscene, Spawn companion, Spawn prop, What am I looking at (dimmed) |
+| Settings | Menu size, Hotkeys, About |
 
-Each item uses the game's own code, on the game's own thread, through its cheat system and script natives, found
-by byte patterns when VIctory loads the game. If a pattern isn't found in your build of the game, the items that
-need it are dimmed, and the line at the bottom of the menu says why.
+Every row is done by the game's own code, on the game's own thread, in one of three ways:
 
-**Spawn by model name** lists `sanchez` and `airbus` by default. To list other vehicles, copy
-`leonida-trainer-vehicles.example.txt` to `leonida-trainer-vehicles.txt` beside the DLL and put one model name
-on each line.
+- **the game's script natives**, found by their handlers in any build: invincibility, stamina, proofs, ragdoll,
+  the vehicle's engine, power and invincibility, teleports;
+- **the game's cheat system and functions found by byte patterns** (Mandy's): heal, wanted level, time, weather,
+  vehicle spawns;
+- **VIper's engine sites**: VIper's addresses for the 1.0.2.1 executable, used only where VIper's own bytes are
+  found (at VIper's address, or for long patterns, once anywhere else): infinite ammo, fast run, weapons, repair,
+  boost, waypoint, slow motion.
+
+A row that can't work in your run stays on its page, **dimmed**, and the line at the bottom of the menu says why
+(a native or a site not found in your build, no player yet, not in a vehicle). The same reasons are in the log.
+
+To list more vehicles first on the Spawn vehicle page, copy `ghst-trainer-vehicles.example.txt` to
+`ghst-trainer-vehicles.txt` beside the DLL and put one model name on each line.
 
 ## The log
 
-`leonida-trainer.log` is written beside the DLL each time you play. It lists how many of the game's code sites
-were found (all of them when your build of the game matches), which natives were found, whether the hook is in, and every action you asked for.
-If something in the menu stays dimmed, look here first.
+`ghst-trainer.log` is written beside the DLL each time you play. It lists the hotkeys, how many of the game's code
+sites and of VIper's engine sites were found (and for each one missing, why), which natives were found, every
+VIper row as on or DIMMED with the reason, and every action you asked for. If something stays dimmed, look here
+first.
 
 ## Settings (environment variables, all optional)
 
@@ -62,49 +97,58 @@ If something in the menu stays dimmed, look here first.
 |---|---|
 | `VICTORY_TRAINER=0` | The DLL does nothing at all |
 | `VICTORY_TRAINER_OPEN=1` | The menu starts open |
-| `VICTORY_TRAINER_ACTIONS=0` | The menu opens, but the game's code is left alone (every game item dimmed) |
+| `VICTORY_TRAINER_ACTIONS=0` | The menu opens, but the game's code is left alone (every game row dimmed) |
 | `VICTORY_TRAINER_RUN="<s>:<cmd>;..."` | Commands at set times, for tests without a keyboard: `info`, `cheat <n>`, `wanted <n>`, `time <h> [m [s]]`, `hours <±n>`, `pause <0/1>`, `weather <n/name/free/freeze>`, `spawn <model>`, `god <0/1>`, `teleport <x> <y> <z>` |
+
+## What it changes, and what it doesn't block
+
+- **The game's code:** one call (the game's own cheat-input function, once a frame) goes through the trainer,
+  which calls that function first, whatever else happens. That is all that is written to the game's code.
+- **Loading:** the trainer watches DLL loads (`LdrRegisterDllNotification`) for VIctory's mapping of the game.
+  Under the loader lock it only redirects that one call (no scan at all in VIper's build; one pattern otherwise);
+  every other scan runs on its own thread afterwards, so no other mod or DLL waits on it.
+- **Input:** `GetAsyncKeyState` and `XInputGetState` in VIctory's import table go through the trainer, which calls
+  what the slot held before (VIctory's, or another mod's hook) and only hides the menu's keys and buttons while
+  the menu is open. Hotkeys are only read, never hidden.
+- **The window:** the menu is drawn in its own layered, transparent, click-through, no-activate tool window at the
+  top right, shown only while the menu is open and the game is in front. It never takes focus or clicks.
 
 ## Known risks
 
-- **Don't use the Time items while the game is still loading** (before you're in the world). Setting the clock
-  that early isn't tested.
-- This changes one instruction of the game's code in memory (the call to the game's own cheat-input function each
-  frame goes through the trainer first). If your build of the game differs, the pattern isn't found, nothing is
-  changed, and the game items stay dimmed.
-- Which vehicle each of the nine "Spawn vehicle" cheats gives isn't known yet; the labels are guesses.
-- A model name the game doesn't have spawns nothing.
-- God mode is re-applied every 60 game updates, because a new character (after dying or switching) isn't
-  invincible.
-- The menu is drawn in its own transparent, click-through window over the game, at the top right. In true
-  exclusive fullscreen it wouldn't show, but VIctory only uses windowed and borderless modes.
-- Pad buttons are hidden from the game only on the XInput path. With `VICTORY_GAMEPAD_SHIM=1` or a PlayStation
-  pad (read over HID), the d-pad, A and B still reach the game while the menu is open. The keyboard is always
-  covered.
-- While the trainer menu is open, VIctory's own F1 and F3 menus don't get the arrow keys either.
-- Mandy's game speed and slow motion items aren't ported yet.
+- **Don't use the Time rows while the game is still loading** (before you're in the world).
+- VIper's engine sites are for the 1.0.2.1 executable. In another build only the long ones are looked for
+  elsewhere; the rest stay dimmed.
+- Invincibility and the Player toggles are re-applied every 60 game updates (a new character after dying or
+  switching starts without them).
+- Teleport to waypoint lands 1 m above the terrain height map; inside a building or under a bridge you may land
+  on the roof or under the deck.
+- In true exclusive fullscreen the menu wouldn't show, but VIctory only uses windowed and borderless modes.
+- Pad buttons are hidden from the game only on the XInput path. With `VICTORY_GAMEPAD_SHIM=1` or a PlayStation pad
+  (read over HID), the d-pad, A and B still reach the game while the menu is open.
+- While the menu is open, VIctory's own F1 and F3 menus don't get the arrow keys either (press F1 to close GHST's
+  menu first).
 
 ## Status
 
-Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf` (its mods folder, its mapping
-of the game and its input path were read at that commit). The unit tests and the Windows build run in CI on every
-push. It hasn't been played in the game with this DLL yet: the game actions themselves are Mandy's, which were
-tested in Mandy's runtime.
+Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf` and VIper's `viper-layout` for the
+1.0.2.1 executable. The unit tests and the Windows build run in CI on every push. The game actions follow Mandy's
+(tested in Mandy's runtime) and VIper's runtime; this DLL itself hasn't been played in the game by its authors
+yet, so the VIper rows are untested in-game here.
 
 ## Building
 
 ```
 cargo test --workspace
-cargo build --release --target x86_64-pc-windows-msvc -p leonida-trainer
+cargo build --release --target x86_64-pc-windows-msvc -p ghst-trainer
 ```
 
-The DLL is `target/x86_64-pc-windows-msvc/release/leonida_trainer.dll`. Rename it to `leonida-trainer.dll`.
+The DLL is `target/x86_64-pc-windows-msvc/release/ghst_trainer.dll`. Rename it to `ghst-trainer.dll`.
 
 | Crate | What it is |
 |---|---|
-| `crates/leonida-menu` | Mandy's menu: pages, keys, painting (no platform code except fonts and polling) |
-| `crates/leonida-sites` | Finding the game's code: byte patterns, native handlers, PE headers (no platform code) |
-| `crates/leonida-trainer` | The DLL: `DllMain`, the key filter, the hook, the overlay window, the game actions |
+| `crates/leonida-menu` | The menu: VIper's pages and hotkeys on Mandy's menu, `ghst-trainer.ini`, painting (no platform code except fonts and polling) |
+| `crates/leonida-sites` | Finding the game's code: byte patterns, native handlers, VIper's engine sites, PE headers (no platform code) |
+| `crates/ghst-trainer` | The DLL: `DllMain`, the key filter, the hook, the overlay window, the game actions and VIper's rows |
 
 ## License
 

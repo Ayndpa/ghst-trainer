@@ -92,8 +92,9 @@ mod imp {
         }
     }
 
-    /// The loader's notification, under its lock: for the title's image, the game actions are installed
-    /// before `LoadLibraryExW` returns to VIctory, and so before any title code runs.
+    /// The loader's notification, under its lock. For any other DLL it compares the name and returns. For the
+    /// title's image it redirects the one call before `LoadLibraryExW` returns to VIctory (so before any title code
+    /// runs) and leaves every scan to a thread of ours (`game_actions::install`), so no other module's load waits.
     unsafe extern "system" fn loaded(reason: u32, data: *const Loaded, _: *mut c_void) {
         if reason != LDR_DLL_NOTIFICATION_REASON_LOADED || data.is_null() || SEEN.load(Ordering::Acquire) {
             return;
@@ -222,7 +223,7 @@ mod tests {
         assert!(is_title_image("victory-image-0123456789abcdef.dll"));
         assert!(is_title_image("VICTORY-IMAGE-0123456789abcdef-p01234567.DLL"));
         assert!(!is_title_image("victory.exe"));
-        assert!(!is_title_image("leonida-trainer.dll"));
+        assert!(!is_title_image("ghst-trainer.dll"));
         assert!(!is_title_image("victory-image-0123.exe"));
     }
 

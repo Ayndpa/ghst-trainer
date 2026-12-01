@@ -1,4 +1,4 @@
-//! The trainer's one log file, `leonida-trainer.log` beside the DLL: what was found in the title, what is
+//! The trainer's one log file, `ghst-trainer.log` beside the DLL: what was found in the title, what is
 //! missing, what was done. Started anew on every run; nothing is written before [`init`].
 
 use std::io::Write as _;
@@ -16,7 +16,7 @@ static LOG: OnceLock<Log> = OnceLock::new();
 static WRITE: Mutex<()> = Mutex::new(());
 
 /// The log's name, beside the DLL.
-pub const FILE_NAME: &str = "leonida-trainer.log";
+pub const FILE_NAME: &str = "ghst-trainer.log";
 
 /// Starts the log at `path` (once; a later call changes nothing), emptying what an earlier run left.
 pub fn init(path: &Path) {
@@ -50,7 +50,7 @@ mod tests {
     #[test]
     fn lines_go_to_the_file_with_the_time_since_the_start() {
         assert_eq!(stamped(1.5, "hello"), "[    1.500] hello");
-        let dir = std::env::temp_dir().join(format!("leonida-trainer-log-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ghst-trainer-log-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(FILE_NAME);
         std::fs::write(&file, "an earlier run\n").unwrap();

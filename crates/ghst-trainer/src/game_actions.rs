@@ -17,7 +17,11 @@
 //!   title's natives found by their handlers: `leonida_sites::natives`), `teleport <x> <y> <z>` (the title's
 //!   own teleport, SET_ENTITY_COORDS, in the world's coordinates; the menu's Teleport page goes there too).
 //!
-//! What is found and done goes to `leonida-trainer.log` beside the DLL.
+//! What is found and done goes to `ghst-trainer.log` beside the DLL.
+//!
+//! Modified 2026-11-30 for GHST Trainer: VIper's rows ([`viper`]) and weather types; under the loader lock only the
+//! hooked call is found and redirected, the rest is looked for on a thread of ours ([`install`]); the nine vehicle
+//! cheats' rows gave way to the model list and F5.
 //!
 //! Modified 2026-11-30 for leonida-trainer: on by default; the ped-position write experiment
 //! (`LEONIDA_GAME_ACTIONS_WARP`, `nudge`), `lift` and `native` were removed; spawning by model name was added
@@ -32,13 +36,17 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use leonida_menu::model::Value;
-use leonida_menu::tree::MODEL_PREFIX;
+use leonida_menu::tree::{MODEL_PREFIX, TIMES, WEATHERS};
+use leonida_sites::engine::{self as engine_sites, EngineSites};
 use leonida_sites::natives::{self, Natives};
 use leonida_sites::pe::ImageInfo;
 use leonida_sites::sites::{self as places, Site, Sites};
 
 use crate::log::line as log;
 use crate::mem;
+
+mod viper;
+pub use viper::configure;
 
 /// The title's deferred call takes four words: what the function is given, the function, how its argument is
 /// copied into the queue and how the copy is dropped (the pattern of `Site::Defer` fills them in that order).
@@ -79,6 +87,8 @@ pub enum Request {
     Teleport { to: [f32; 3] },
     /// What the trainer sees of the title, into the log.
     Info,
+    /// One of VIper's rows ([`viper`]), on or off for a toggle.
+    Viper(viper::Feat, bool),
 }
 
 /// The title's functions, each at the address its pattern gave.
@@ -89,6 +99,8 @@ struct Game {
     defer: unsafe extern "win64" fn(u32, *const Closure),
     /// The title's natives by hash ([`natives::scan`]).
     natives: Natives,
+    /// VIper's engine sites ([`engine_sites`]).
+    engine: EngineSites,
 }
 
 static GAME: OnceLock<Game> = OnceLock::new();
@@ -250,36 +262,8 @@ fn spawn_call_target(code: &[u8], at: usize) -> Option<usize> {
     (at + 19).checked_add_signed(rel as isize)
 }
 
-/// The names the menu's weather choices are looked up by in the title's table of weather types (which holds
-/// the hashes of its types' names, loaded from the title's data), in the order of the menu's list.
-pub const WEATHER_NAMES: [&str; 9] = [
-    "EXTRASUNNY",
-    "CLEAR",
-    "CLOUDS",
-    "OVERCAST",
-    "FOGGY",
-    "RAIN",
-    "THUNDER",
-    "SMOG",
-    "WINDY",
-];
-
-/// The menu's vehicle items, in the order of the title's nine vehicle cheats (7 to 15). Which vehicle each
-/// cheat holds is not known: the labels are the menu's, the order is the table's.
-const SPAWNS: [&str; 9] = [
-    "spawn.sports",
-    "spawn.super",
-    "spawn.muscle",
-    "spawn.suv",
-    "spawn.offroad",
-    "spawn.bike",
-    "spawn.boat",
-    "spawn.heli",
-    "spawn.plane",
-];
-/// The title's cheat for health and armour, and the first of its vehicle cheats.
+/// The title's cheat for health and armour.
 const CHEAT_HEALTH: u32 = 2;
-const CHEAT_VEHICLES: u32 = 7;
 
 /// Where an index is in a list of hashes.
 fn index_of(hashes: &[u32], hash: u32) -> Option<usize> {
@@ -457,7 +441,7 @@ impl Game {
     /// Whether what `sites` name was found and the title's update runs.
     fn ready(&self, sites: &[Site], needs_player: bool) -> Result<(), String> {
         if BROKEN.load(Ordering::Relaxed) {
-            return Err("Stopped: the trainer's own work in the title failed once (see leonida-trainer.log).".into());
+            return Err("Stopped: the trainer's own work in the title failed once (see ghst-trainer.log).".into());
         }
         if !self.sites.has(sites) {
             return Err("Not in this executable: the title's code for it was not found (another build).".into());
@@ -650,6 +634,8 @@ impl Game {
             }
             // SAFETY: forwarded from this function's contract.
             Request::Info => Ok(unsafe { self.info(frame) }),
+            // SAFETY: forwarded from this function's contract.
+            Request::Viper(feat, on) => unsafe { self.viper(feat, on) },
         }
     }
 
@@ -741,7 +727,7 @@ impl Game {
                 let names: Vec<String> = w
                     .hashes
                     .iter()
-                    .map(|h| match WEATHER_NAMES.iter().find(|n| joaat(n) == *h) {
+                    .map(|h| match WEATHERS.iter().find(|(_, hash)| hash == h).map(|(n, _)| n) {
                         Some(name) => (*name).to_owned(),
                         None => format!("{h:08x}"),
                     })
@@ -815,6 +801,10 @@ impl Game {
                 log(&format!("update {frame}: god mode kept up: {why}"));
             }
         }
+        if viper::keep_due(frame) {
+            // SAFETY: forwarded from this function's contract.
+            unsafe { self.keep_up(frame) };
+        }
         if CLOCK_SYNC.load(Ordering::Relaxed) && self.sites.has(CLOCK_SITES) {
             let (hour, minute, second) = local_time();
             if self.clock().is_some_and(|(h, m, _)| (h, m) != (hour, minute)) {
@@ -835,6 +825,7 @@ fn work_waits(frame: u64) -> bool {
         || (frame.is_multiple_of(30) && (NEVER_WANTED.load(Ordering::Relaxed) || CLOCK_SYNC.load(Ordering::Relaxed)))
         || (GOD.load(Ordering::Relaxed) && frame >= GOD_AT.load(Ordering::Relaxed) + GOD_EVERY)
         || (WORLD_ON.load(Ordering::Relaxed) && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY)
+        || viper::keep_due(frame)
 }
 
 /// How many of the title's updates apart god mode is given to the player again while it is on.
@@ -936,7 +927,7 @@ pub fn teleports_ready() -> Result<(), String> {
 /// The game actions when they run: the title's code found and its update hooked.
 fn running() -> Result<&'static Game, String> {
     match (GAME.get(), OFF.get()) {
-        (_, Some(why)) => Err(format!("Not available: {why} (see leonida-trainer.log).")),
+        (_, Some(why)) => Err(format!("Not available: {why} (see ghst-trainer.log).")),
         (Some(game), None) => Ok(game),
         (None, None) => Err("Not yet: the title has not been mapped (still starting).".into()),
     }
@@ -945,10 +936,15 @@ fn running() -> Result<&'static Game, String> {
 /// Whether `id` is a menu item the game actions answer for.
 fn ours(id: &str) -> bool {
     id.starts_with(MODEL_PREFIX)
-        || SPAWNS.contains(&id)
+        || viper::feat(id).is_some()
+        || viper::dimmed(id).is_some()
+        || TIMES.iter().any(|(row, _, _)| *row == id)
         || matches!(
             id,
             "player.heal"
+                | "hotkey.spawn_vehicle"
+                | "world.inspect"
+                | "weather.natural"
                 | "player.god"
                 | "player.wanted"
                 | "player.clear_wanted"
@@ -971,8 +967,18 @@ fn available(id: &str) -> Option<Result<(), String>> {
         Ok(game) => game,
         Err(why) => return Some(Err(why)),
     };
+    if let Some(why) = viper::dimmed(id) {
+        return Some(Err(why.to_owned()));
+    }
+    if let Some(feat) = viper::feat(id) {
+        return Some(game.ready(&[], false).and_then(|()| viper::missing(game, feat).map_or(Ok(()), Err)));
+    }
     Some(match id {
         "player.heal" => game.ready(CHEAT_SITES, true),
+        "world.inspect" => game.ready(&[], false),
+        "hotkey.spawn_vehicle" => {
+            game.ready(&[Site::CheatTable, Site::PlayerPed], true).and_then(|()| game.spawn_function().map(|_| ()))
+        }
         "player.god" => game.ready(&[], true).and_then(|()| {
             [PLAYER_PED_ID, SET_ENTITY_INVINCIBLE]
                 .iter()
@@ -980,14 +986,14 @@ fn available(id: &str) -> Option<Result<(), String>> {
                 .then_some(())
                 .ok_or_else(|| "Not in this executable: the title's natives for it were not found.".to_owned())
         }),
-        id if SPAWNS.contains(&id) => game.ready(CHEAT_SITES, true),
         id if id.starts_with(MODEL_PREFIX) => {
             game.ready(&[Site::CheatTable, Site::PlayerPed], true).and_then(|()| game.spawn_function().map(|_| ()))
         }
         "player.wanted" | "player.clear_wanted" | "player.never_wanted" => game.ready(WANTED_SITES, true),
         "time.hour" | "time.forward" | "time.back" | "time.system" => game.ready(CLOCK_SITES, false),
+        id if TIMES.iter().any(|(row, _, _)| *row == id) => game.ready(CLOCK_SITES, false),
         "time.paused" => game.ready(PAUSE_SITES, false),
-        "weather.type" | "weather.freeze" => game.ready(WEATHER_SITES, false).and_then(|()| {
+        "weather.type" | "weather.freeze" | "weather.natural" => game.ready(WEATHER_SITES, false).and_then(|()| {
             game.weather().map(|_| ()).ok_or_else(|| "Not yet: the title's weather types are not loaded.".to_owned())
         }),
         _ => return None,
@@ -995,6 +1001,9 @@ fn available(id: &str) -> Option<Result<(), String>> {
 }
 
 fn value(id: &str) -> Option<Value> {
+    if let Some(feat) = viper::feat(id) {
+        return Some(viper::value(feat));
+    }
     let game = GAME.get()?;
     Some(match id {
         "player.wanted" => {
@@ -1013,7 +1022,7 @@ fn value(id: &str) -> Option<Value> {
         "weather.type" => {
             let shown = game.weather().and_then(|w| {
                 let hash = *w.hashes.get(w.next as usize)?;
-                WEATHER_NAMES.iter().position(|name| joaat(name) == hash)
+                WEATHERS.iter().position(|(_, h)| *h == hash)
             });
             Value::Index(shown.unwrap_or(0))
         }
@@ -1034,17 +1043,31 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         ask(request);
         Ok(Some(line))
     };
+    if let Some(feat) = viper::feat(id) {
+        return Some(viper::ask(feat, value).map(|on| {
+            ask(Request::Viper(feat, on));
+            let state = match value {
+                Value::Bool(true) => " on",
+                Value::Bool(false) => " off",
+                _ => "",
+            };
+            Some(format!("Asked the title: {id}{state}."))
+        }));
+    }
     Some(match (id, value) {
         ("player.heal", _) => asked(
             Request::Cheat(CHEAT_HEALTH),
             "Asked the title for its own health cheat.".into(),
         ),
-        (id, _) if SPAWNS.contains(&id) => {
-            let number = CHEAT_VEHICLES + SPAWNS.iter().position(|s| *s == id).unwrap_or(0) as u32;
-            asked(
-                Request::Cheat(number),
-                format!("Asked the title for its vehicle cheat {number}. Which vehicle each of the nine holds is not known yet."),
-            )
+        ("hotkey.spawn_vehicle", _) => {
+            let name = viper::config().vehicle.clone();
+            asked(Request::Spawn(model_key(&name)), format!("Asked the title's vehicle spawn for {name}."))
+        }
+        ("world.inspect", _) => asked(Request::Info, "Written to ghst-trainer.log.".into()),
+        ("weather.natural", _) => asked(Request::WeatherFree, "Asked for the weather to follow its cycle.".into()),
+        (id, _) if TIMES.iter().any(|(row, _, _)| *row == id) => {
+            let (_, label, hour) = TIMES.iter().find(|(row, _, _)| *row == id).copied().unwrap_or(("", "", 12));
+            asked(Request::Time { hour, minute: 0, second: 0 }, format!("Asked for {label} ({hour}:00)."))
         }
         (id, _) if id.starts_with(MODEL_PREFIX) => {
             let name = &id[MODEL_PREFIX.len()..];
@@ -1084,8 +1107,8 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             Ok(Some(if on { "The time of day follows the PC's clock." } else { "The time of day is the title's again." }.into()))
         }
         ("weather.type", Value::Index(choice)) => {
-            let Some(name) = WEATHER_NAMES.get(choice) else { return Some(Err("No such weather.".into())) };
-            match game.weather().map(|w| (index_of(&w.hashes, joaat(name)), w.hashes.len())) {
+            let Some(&(name, hash)) = WEATHERS.get(choice) else { return Some(Err("No such weather.".into())) };
+            match game.weather().map(|w| (index_of(&w.hashes, hash), w.hashes.len())) {
                 Some((Some(index), _)) => asked(Request::Weather(index as u32), format!("Asked for {name}.")),
                 Some((None, count)) => Err(format!("The title has no weather type named {name} (it has {count} types).")),
                 None => Err("The title's weather types are not loaded.".into()),
@@ -1101,7 +1124,7 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
 
 /// Runs `VICTORY_TRAINER_RUN` on a thread of its own, which only queues.
 fn run_script(script: Vec<(f32, Command)>) {
-    let spawned = std::thread::Builder::new().name("leonida-trainer-script".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("ghst-trainer-script".into()).spawn(move || {
         let start = std::time::Instant::now();
         for (at, command) in script {
             let wait = Duration::from_secs_f32(at).saturating_sub(start.elapsed());
@@ -1144,33 +1167,104 @@ pub fn provide() {
     leonida_menu::knobs::provide_game(leonida_menu::knobs::GameHook { available, value, apply });
 }
 
-/// Finds the title's code in the executable just mapped at `base`, starts the actions and has `hook.rs`
-/// rewrite the title's call of its cheat input function. Nothing else of the title is changed.
+/// The hooked call and the cheat input function it calls, as offsets in the image: at VIper's addresses when VIper's
+/// bytes are there (no scan at all), else by the pattern of `sites` (one pattern).
+///
+/// # Safety
+/// `base` is the title's executable `info` describes, mapped.
+unsafe fn hook_sites(base: usize, info: &ImageInfo) -> Option<(usize, usize)> {
+    let pad = &engine_sites::ENGINE_SITES[engine_sites::Engine::CheatProcessPadInput as usize];
+    let (update, call) = (pad.rva as usize, (pad.rva as usize).checked_sub(engine_sites::HOOK_CALL_BEFORE_PAD_INPUT)?);
+    let exact = leonida_sites::pattern::Pattern::parse(pad.bytes)?;
+    let at_viper = update + 32 < info.size_of_image as usize
+        && mem::read_vec(base + call, 5).is_some_and(|b| b[0] == 0xE8 && b[1..] == crate::hook::CALL_BEFORE)
+        && mem::read_vec(base + update, 32).is_some_and(|b| exact.matches(&b));
+    if at_viper {
+        log("game actions: the cheat input function is at VIper's address (no scan under the loader lock)");
+        return Some((call, update));
+    }
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { places::find(base, info, Some(&[Site::HookCall, Site::CheatsUpdate])) };
+    for line in &found.missing {
+        log(&format!("game actions: not found: {line}"));
+    }
+    Some((found.get(Site::HookCall)?, found.get(Site::CheatsUpdate)?))
+}
+
+/// From the DLL-load notification, under the loader lock, before any of the title runs: the least that must happen
+/// then. The title's call of its cheat input function is sent through [`frame_hook`] (which calls that function first,
+/// whatever else happens); everything else (the full pattern scan, the natives, VIper's engine sites) is done on a
+/// thread of ours ([`look`]) once the loader lets go, so no other module waits on it. Until that is done the hook only
+/// calls through.
 ///
 /// # Safety
 /// `base` is the title's executable `info` describes, mapped, and none of its code runs yet.
 #[cfg(windows)]
 pub unsafe fn install(base: usize, info: &ImageInfo) {
     // SAFETY: forwarded from this function's contract.
+    let Some((call, update)) = (unsafe { hook_sites(base, info) }) else {
+        set_off("the title's cheat update was not found (another build of the title?)");
+        return;
+    };
+    // Before the call is rewritten: the hook calls the title's function from its first run on.
+    CHEATS_UPDATE.store(base + update, Ordering::Release);
+    // SAFETY: forwarded from this function's contract; the hook is a function of this DLL, which stays loaded.
+    if let Err(why) = unsafe { crate::hook::redirect_call(base + call, frame_hook as extern "win64" fn() as usize) } {
+        set_off(&format!("the title's cheat update could not be hooked: {why}"));
+        return;
+    }
+    log("game actions: the title's cheat update now goes through the trainer; looking at the rest on a thread of ours");
+    let info = info.clone();
+    // SAFETY (of the thread's work): the image stays mapped for the life of the process; its code is only read.
+    let spawned = std::thread::Builder::new()
+        .name("ghst-trainer-scan".into())
+        .spawn(move || {
+            if catch_unwind(AssertUnwindSafe(|| unsafe { look(base, &info) })).is_err() {
+                set_off("looking at the title failed (a panic; see above)");
+            }
+        });
+    if spawned.is_err() {
+        set_off("the thread that looks at the title could not be started");
+    }
+}
+
+/// Finds the rest of what the game actions need and starts them (off the loader lock).
+///
+/// # Safety
+/// `base` is the title's mapped executable `info` describes; its code is not written meanwhile.
+unsafe fn look(base: usize, info: &ImageInfo) {
+    let started = std::time::Instant::now();
+    // SAFETY: forwarded from this function's contract.
     let sites = unsafe { places::find(base, info, None) };
     log(&format!("game actions: {} of {} sites found in the title's code", sites.count(), places::SITES));
     for line in &sites.missing {
         log(&format!("game actions: not found: {line}"));
     }
-    let (Some(call), Some(update), Some(defer)) =
-        (sites.get(Site::HookCall), sites.get(Site::CheatsUpdate), sites.get(Site::Defer))
-    else {
-        set_off("the title's cheat update or its deferred call was not found (another build of the title?)");
+    let Some(defer) = sites.get(Site::Defer) else {
+        set_off("the title's deferred call was not found (another build of the title?)");
         return;
     };
+    // SAFETY: forwarded from this function's contract.
+    let engine = unsafe { engine_sites::find(base, info) };
+    let build = if info.timestamp == engine_sites::VIPER_TIMESTAMP { "VIper's build, 1.0.2.1" } else { "not VIper's build" };
+    log(&format!(
+        "game actions: {} of {} of VIper's engine sites found (executable {:#010x}, {build})",
+        engine.count(),
+        engine_sites::ENGINE,
+        info.timestamp
+    ));
+    for line in &engine.lines {
+        log(&format!("game actions: engine site {line}"));
+    }
     let game = Game {
         base,
         size: info.size_of_image as usize,
         // SAFETY: the address of the title's function, found by its pattern.
         defer: unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(u32, *const Closure)>(base + defer) },
         sites,
-        // SAFETY: this function's contract: the mapped image, none of its code running yet.
+        // SAFETY: this function's contract: the mapped image, its code not written.
         natives: unsafe { natives::find(base, info) },
+        engine,
     };
     log(&format!(
         "game actions: {} natives found by their handlers ({} hashes at two handlers, {} shapes outside a function)",
@@ -1188,23 +1282,17 @@ pub unsafe fn install(base: usize, info: &ImageInfo) {
         let found = if game.natives.find(hash).is_some() { "found" } else { "NOT found (its items stay dimmed)" };
         log(&format!("game actions: native {name} {found}"));
     }
+    for line in viper::report(&game) {
+        log(&format!("game actions: VIper row {line}"));
+    }
     WORLD_ON.store(
         [PLAYER_PED_ID, GET_ENTITY_COORDS].iter().all(|&hash| game.natives.find(hash).is_some()),
         Ordering::Relaxed,
     );
-    // Before the call is rewritten: the hook calls the title's function from its first run on.
-    CHEATS_UPDATE.store(base + update, Ordering::Release);
     if GAME.set(game).is_err() {
         return;
     }
-    // SAFETY: forwarded from this function's contract; the hook is a function of this DLL, which stays loaded.
-    match unsafe { crate::hook::redirect_call(base + call, frame_hook as extern "win64" fn() as usize) } {
-        Ok(()) => log("game actions: on; the title's cheat update now goes through the trainer"),
-        Err(why) => {
-            set_off(&format!("the title's cheat update could not be hooked: {why}"));
-            return;
-        }
-    }
+    log(&format!("game actions: on (looking took {} ms)", started.elapsed().as_millis()));
     if let Ok(text) = std::env::var("VICTORY_TRAINER_RUN") {
         match parse_script(&text) {
             Ok(script) => run_script(script),
@@ -1283,11 +1371,13 @@ mod tests {
         assert_eq!(joaat("RAIN"), 0x54a69840);
         assert_eq!(joaat("rain"), joaat("RAIN"));
         assert_eq!(joaat("SNOW"), 0xefb6eff6);
-        // The menu's nine choices have nine different names.
-        let mut hashes: Vec<u32> = WEATHER_NAMES.iter().map(|n| joaat(n)).collect();
+        // VIper's weather hashes are the joaat of the names, and all differ.
+        assert_eq!(WEATHERS.iter().find(|(n, _)| *n == "Rain").unwrap().1, joaat("RAIN"));
+        assert_eq!(WEATHERS.iter().find(|(n, _)| *n == "Thunder").unwrap().1, joaat("THUNDER"));
+        let mut hashes: Vec<u32> = WEATHERS.iter().map(|(_, h)| *h).collect();
         hashes.sort_unstable();
         hashes.dedup();
-        assert_eq!(hashes.len(), WEATHER_NAMES.len());
+        assert_eq!(hashes.len(), WEATHERS.len());
     }
 
     #[test]
@@ -1300,14 +1390,14 @@ mod tests {
     }
 
     #[test]
-    fn the_spawn_items_are_the_nine_vehicle_cheats() {
-        assert_eq!(SPAWNS.len() as u32, places::CHEATS - CHEAT_VEHICLES);
-        const { assert!(CHEAT_HEALTH < CHEAT_VEHICLES) };
-        // The menu's own ids, each once.
+    fn every_game_row_of_the_menu_is_answered_here() {
+        const { assert!(CHEAT_HEALTH < places::CHEATS) };
         let pages = leonida_menu::tree::pages();
         let ids: Vec<&str> = pages.iter().flat_map(|p| p.items.iter().map(|i| i.id)).collect();
-        for id in SPAWNS {
-            assert_eq!(ids.iter().filter(|i| **i == id).count(), 1, "{id}");
+        // Every row but the menu's own and the teleports (the menu's player hook) is the game actions'.
+        for id in &ids {
+            let menus = id.starts_with("go.") || id.starts_with("teleport.") || id.starts_with("menu.") || id.starts_with("settings.");
+            assert_eq!(ours(id), !menus, "{id}");
         }
         for id in [
             "player.heal",
