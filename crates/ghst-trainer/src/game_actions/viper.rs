@@ -6,8 +6,9 @@
 //!   invincibility, the clean of a repair. The hashes and argument shapes are VIper's `viper-layout` commands;
 //! - **engine sites** ([`leonida_sites::engine`]: VIper's addresses, checked by their bytes): infinite ammo, fast
 //!   run, giving weapons, the repair itself, boost, the waypoint, slow motion;
-//! - or **dimmed** ([`DIMMED`]), the reason on the row and in the log: what VIper does with machinery of its
-//!   runtime not ported here.
+//! - or, for the rows ported in [`super::viper_port`], the same VIper path with 1.0.2.1 sites; those rows are
+//!   dimmed only when a site or native is missing, or (for Skip mission / Skip checkpoint) when mission script
+//!   patches are left off.
 //!
 //! The menu's thread only asks ([`super::Request::Viper`]); everything here runs on the title's thread, from the
 //! deferred call.
@@ -49,24 +50,9 @@ const POWER_PERCENT: f32 = 50.0;
 /// VIper's `DamageType`s: bullet, fire, explosion, fall.
 const DAMAGE: [u64; 4] = [4, 8, 7, 10];
 
-/// What VIper's trainer does that is not done here, and why: the rows stay, dimmed, with this as their help.
-pub const DIMMED: [(&str, &str); 8] = [
-    ("player.relationship", "Not ported: VIper pins Jason & Lucia's relationship through the story scripts' globals; not ported yet."),
-    ("player.criminal", "Not ported: VIper pins the criminal profile through the story scripts' globals; not ported yet."),
-    ("world.clear_area", "Not ported: VIper's Clear area walks the ped and vehicle pools and deletes only ambient entities; not ported yet."),
-    ("world.skip_mission", "Not ported: VIper's Skip mission patches the mission script's bytes, which could clash with other mods."),
-    ("world.skip_checkpoint", "Not ported: VIper sets the mission fail screen's script variable; not ported yet."),
-    ("world.skip_cutscene", "Not ported: VIper's cutscene skip uses the cutscene manager; not ported yet."),
-    ("world.companion", "Not ported: VIper's companion needs its ped spawn and task machinery; not ported yet."),
-    ("world.prop", "Not ported: VIper's prop spawn needs its object spawn; not ported yet."),
-];
-/// "What am I looking at": VIper probes with START_SHAPE_TEST_LOS_PROBE_SYNC; not ported yet.
-pub const LOOK_DIMMED: (&str, &str) =
-    ("world.look", "Not ported: VIper's look-at probe (a synchronous shape test and its result) is not ported yet.");
-
-/// The reason a VIper row is dimmed in every run, if it is.
-pub fn dimmed(id: &str) -> Option<&'static str> {
-    DIMMED.iter().chain([&LOOK_DIMMED]).find(|(row, _)| *row == id).map(|(_, why)| *why)
+/// No VIper trainer row is left permanently dimmed: the former gaps are ported in [`super::viper_port`].
+pub fn dimmed(_id: &str) -> Option<&'static str> {
+    None
 }
 
 /// One of VIper's rows that is done here.
@@ -106,6 +92,7 @@ static ENGINE_ON: AtomicBool = AtomicBool::new(false);
 static CONFIG: OnceLock<Config> = OnceLock::new();
 
 pub fn configure(config: Config) {
+    super::viper_port::configure(&config);
     let _ = CONFIG.set(config);
 }
 
@@ -644,7 +631,23 @@ pub fn report(game: &Game) -> Vec<String> {
             Some(why) => format!("{id}: DIMMED: {why}"),
         })
         .collect();
-    out.extend(DIMMED.iter().chain([&LOOK_DIMMED]).map(|(id, why)| format!("{id}: DIMMED: {why}")));
+    for id in [
+        "player.relationship",
+        "player.criminal",
+        "world.clear_area",
+        "world.companion",
+        "world.prop",
+        "world.look",
+        "world.skip_mission",
+        "world.skip_checkpoint",
+        "world.skip_cutscene",
+    ] {
+        let extra = super::viper_port::feat(id).unwrap();
+        out.push(match super::viper_port::missing(game, extra) {
+            None => format!("{id}: on (VIper port)"),
+            Some(why) => format!("{id}: DIMMED: {why}"),
+        });
+    }
     out
 }
 
@@ -677,8 +680,20 @@ mod tests {
             assert!(feat(id).is_some(), "{id}");
             assert!(dimmed(id).is_none(), "{id}");
         }
-        for (id, why) in DIMMED.iter().chain([&LOOK_DIMMED]) {
-            assert!(feat(id).is_none() && why.starts_with("Not ported"), "{id}");
+        for id in [
+            "player.relationship",
+            "player.criminal",
+            "world.clear_area",
+            "world.companion",
+            "world.prop",
+            "world.look",
+            "world.skip_mission",
+            "world.skip_checkpoint",
+            "world.skip_cutscene",
+        ] {
+            assert!(feat(id).is_none(), "{id} is routed by viper_port, not Feat");
+            assert!(super::super::viper_port::feat(id).is_some(), "{id}");
+            assert!(dimmed(id).is_none(), "{id}");
         }
         assert_eq!(feat("weapon.5dd5e66d"), Some(Feat::Weapon(0x5DD5_E66D)));
         assert_eq!(feat("weapon.zz"), None);

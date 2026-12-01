@@ -25,6 +25,8 @@ pub enum Kind {
     Choice(&'static [&'static str]),
     /// Does something once, on Enter.
     Action,
+    /// A group title: not focusable, skipped by Up/Down.
+    Header,
 }
 
 /// One line of a page.
@@ -35,6 +37,12 @@ pub struct Item {
     /// The line under the menu while the item is selected.
     pub help: &'static str,
     pub kind: Kind,
+    /// A group title: drawn, not focusable.
+    pub header: bool,
+    /// Kept on a searchable page while a filter is typed (Give to, loadout).
+    pub pinned: bool,
+    /// Hidden while a filter is typed (e.g. the Current vehicle group).
+    pub hide_when_searching: bool,
 }
 
 impl Item {
@@ -44,7 +52,24 @@ impl Item {
             label,
             help,
             kind,
+            header: false,
+            pinned: false,
+            hide_when_searching: false,
         }
+    }
+
+    pub const fn header(id: Id, label: &'static str) -> Item {
+        Item { id, label, help: "", kind: Kind::Header, header: true, pinned: false, hide_when_searching: false }
+    }
+
+    pub const fn pinned(mut self) -> Item {
+        self.pinned = true;
+        self
+    }
+
+    pub const fn hide_when_searching(mut self) -> Item {
+        self.hide_when_searching = true;
+        self
     }
 }
 
@@ -55,6 +80,8 @@ pub struct Page {
     pub items: Vec<Item>,
     /// Letters type a filter over the labels and ids (a long list: vehicles, weapons, peds).
     pub searchable: bool,
+    /// A root tab (the first `tabs` pages in order). Sub pages leave this false.
+    pub tab: bool,
 }
 
 /// An item's value.
@@ -93,6 +120,12 @@ pub enum Input {
     Back,
     /// A character typed into a searchable page's filter.
     Type(char),
+    /// Next root tab (Tab, numpad 9, pad RB on release).
+    TabNext,
+    /// Previous root tab (Shift+Tab, numpad 7, pad LB).
+    TabPrev,
+    /// Jump to the next first-letter group (pad Y, long lists).
+    LetterJump,
 }
 
 /// Where the cursor is on one page of the stack.
@@ -114,6 +147,10 @@ pub enum Right {
     Toggle(bool),
     /// A number or an option, between `<` and `>` while selected.
     Value(String),
+    /// A numeric slider (the value as a fraction of its range, tick count, and the text).
+    Slider { frac: f32, ticks: u32, text: String },
+    /// A short choice drawn as a segmented control.
+    Segment { opts: &'static [&'static str], index: usize },
 }
 
 /// One row as drawn.
@@ -123,16 +160,57 @@ pub struct Row {
     pub right: Right,
     /// Dimmed when not.
     pub enabled: bool,
+    pub group_header: bool,
+    pub chip: Option<String>,
+    /// Byte ranges of the label to highlight as a search match.
+    pub match_ranges: Vec<(usize, usize)>,
+}
+
+/// The kind of footer line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FooterKind {
+    Help,
+    Success,
+    Warn,
+    Error,
+    Working,
+}
+
+/// A searchable page's filter, as drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchView {
+    pub query: String,
+    pub total: usize,
+    pub shown: usize,
+    /// "models" or "weapons", for the placeholder and the empty state.
+    pub noun: &'static str,
+}
+
+/// One icon tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabView {
+    pub name: &'static str,
+    pub enabled: bool,
+}
+
+/// How the hint bar is labelled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintMode {
+    List,
+    Slider,
+    Search,
 }
 
 /// Everything there is to draw.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
-    /// The caption on the left of the bar under the banner.
+    /// The caption on the left of the section bar (the page title, not upper-cased).
     pub caption: String,
-    /// `selected / count` on its right.
+    /// The parent page's title when this is a sub page.
+    pub crumb: Option<String>,
+    /// `selected / count`, or `shown of total` / `N models` on a searchable page.
     pub counter: String,
-    /// The rows shown (at most [`Menu::visible`]).
+    /// The rows shown (at most [`Menu::visible`], or one less when the search field is on).
     pub rows: Vec<Row>,
     /// Which of them is selected.
     pub highlight: usize,
@@ -141,46 +219,96 @@ pub struct View {
     /// The line under the rows: the item's help, the backend's answer, or
     /// why the item is not available.
     pub footer: String,
-    /// The footer is a refusal.
+    pub footer_kind: FooterKind,
+    /// The footer is a warning or an error (kept for older tests).
     pub footer_warns: bool,
-    /// How deep the cursor is (0: the first page).
+    /// How deep the cursor is (0: a root tab).
     pub depth: usize,
     /// The page shown and its first row: when either changes the
     /// highlight jumps instead of sliding.
     pub page: usize,
     pub scroll: usize,
-    /// `Some` on a searchable page: the text typed so far (empty if nothing has been typed).
-    pub search: Option<String>,
+    /// `Some` on a searchable page.
+    pub search: Option<SearchView>,
+    pub tabs: Vec<TabView>,
+    pub tab: usize,
+    pub hint: HintMode,
+    /// The header status chip is Ready when set.
+    pub ready: bool,
+    /// How much of an error/warning countdown remains (1 = full, 0 = gone), when it has one.
+    pub footer_progress: Option<f32>,
+    /// 0-1 fade of a footer message in its last 500 ms.
+    pub footer_fade: f32,
 }
 
 /// The menu: its pages and where the cursor is.
 pub struct Menu {
     pages: Vec<Page>,
     stack: Vec<Cursor>,
+    /// Remembered cursor on each root tab, so a tab switch returns to the same row.
+    tab_at: Vec<Cursor>,
+    /// How many leading pages are root tabs.
+    tabs: usize,
     open: bool,
-    /// Rows shown at once.
+    /// Rows shown at once (the list area; a searchable page uses one row for the field).
     visible: usize,
-    /// The backend's last answer, until the cursor moves.
-    message: Option<(String, bool)>,
+    /// The backend's last answer, with when it arrived (errors last 10 s).
+    message: Option<(String, FooterKind, std::time::Instant)>,
     /// The filter typed on a searchable page (cleared when leaving the page).
     filter: String,
 }
 
 impl Menu {
-    /// A closed menu on `pages[0]`, showing `visible` rows at once.
+    /// A closed menu on the first tab, showing `visible` rows at once.
+    /// Consecutive `Page::tab` pages at the start of `pages` are the icon tabs; if none are marked,
+    /// page 0 is the only tab (unit tests).
     pub fn new(pages: Vec<Page>, visible: usize) -> Menu {
         assert!(!pages.is_empty(), "a menu has a first page");
-        Menu {
+        let tabs = pages.iter().take_while(|p| p.tab).count().max(1).min(pages.len());
+        let tab_at = (0..tabs)
+            .map(|page| Cursor { page, selected: 0, scroll: 0 })
+            .collect();
+        let mut m = Menu {
             pages,
-            stack: vec![Cursor {
-                page: 0,
-                selected: 0,
-                scroll: 0,
-            }],
+            stack: vec![Cursor { page: 0, selected: 0, scroll: 0 }],
+            tab_at,
+            tabs,
             open: false,
             visible: visible.max(1),
             message: None,
             filter: String::new(),
+        };
+        m.land_on_selectable();
+        m
+    }
+
+    fn is_tab(&self, page: usize) -> bool {
+        page < self.tabs
+    }
+
+    fn list_visible(&self) -> usize {
+        if self.page().searchable {
+            self.visible.saturating_sub(1).max(1)
+        } else {
+            self.visible
+        }
+    }
+
+    /// Drops a footer message whose lifetime has ended.
+    pub fn expire(&mut self, now: std::time::Instant) {
+        if let Some((_, kind, at)) = &self.message {
+            let life = match kind {
+                FooterKind::Error | FooterKind::Warn => std::time::Duration::from_secs(10),
+                FooterKind::Success => std::time::Duration::from_secs(4),
+                FooterKind::Help | FooterKind::Working => return,
+            };
+            // A warning tied to a disabled row (no press) is refreshed in view(); timed ones expire.
+            if *kind == FooterKind::Warn && at.elapsed() < life {
+                return;
+            }
+            if now.duration_since(*at) >= life {
+                self.message = None;
+            }
         }
     }
 
@@ -212,9 +340,14 @@ impl Menu {
         self.message = None;
     }
 
-    /// Shows `line` in the footer until the cursor moves (a result that came later than the press).
+    /// Shows `line` in the footer (an error stays 10 s and is not cleared by moving the cursor).
     pub fn show(&mut self, line: String, warns: bool) {
-        self.message = Some((line, warns));
+        let kind = if warns { FooterKind::Error } else { FooterKind::Success };
+        self.message = Some((line, kind, std::time::Instant::now()));
+    }
+
+    pub fn show_kind(&mut self, line: String, kind: FooterKind) {
+        self.message = Some((line, kind, std::time::Instant::now()));
     }
 
     pub fn visible(&self) -> usize {
@@ -246,13 +379,165 @@ impl Menu {
         if !self.page().searchable || self.filter.is_empty() {
             return items.iter().collect();
         }
-        items.iter().filter(|i| Menu::matches(i, &self.filter)).collect()
+        items
+            .iter()
+            .filter(|i| {
+                if i.header || i.hide_when_searching {
+                    return false;
+                }
+                i.pinned || Menu::matches(i, &self.filter)
+            })
+            .collect()
+    }
+
+    #[allow(dead_code)]
+    fn first_selectable(&self) -> usize {
+        self.listed()
+            .iter()
+            .position(|i| !i.header)
+            .unwrap_or(0)
+    }
+
+    fn land_on_selectable(&mut self) {
+        let listed = self.listed();
+        if listed.is_empty() {
+            let c = self.cursor_mut();
+            c.selected = 0;
+            c.scroll = 0;
+            return;
+        }
+        if listed.get(self.cursor().selected).is_some_and(|i| !i.header) {
+            self.scroll_to_selection();
+            return;
+        }
+        let i = listed.iter().position(|it| !it.header).unwrap_or(0);
+        self.cursor_mut().selected = i;
+        self.scroll_to_selection();
+    }
+
+    fn move_sel(&mut self, delta: isize) -> bool {
+        let listed = self.listed();
+        let n = listed.len();
+        if n == 0 || listed.iter().all(|i| i.header) {
+            return false;
+        }
+        let mut i = self.cursor().selected;
+        for _ in 0..n {
+            i = (i as isize + delta).rem_euclid(n as isize) as usize;
+            if !listed[i].header {
+                self.cursor_mut().selected = i;
+                self.scroll_to_selection();
+                return true;
+            }
+        }
+        false
+    }
+
+    fn save_tab(&mut self) {
+        let c = self.stack.first().copied().unwrap_or_else(|| *self.cursor());
+        if c.page < self.tab_at.len() {
+            self.tab_at[c.page] = c;
+        }
+    }
+
+    /// Switches to a root tab, keeping that tab's last cursor, and clears the filter.
+    pub fn switch_tab(&mut self, tab: usize) -> bool {
+        if tab >= self.tabs || tab >= self.pages.len() {
+            return false;
+        }
+        self.save_tab();
+        self.filter.clear();
+        let at = self.tab_at.get(tab).copied().unwrap_or(Cursor { page: tab, selected: 0, scroll: 0 });
+        self.stack = vec![Cursor { page: tab, selected: at.selected, scroll: at.scroll }];
+        self.land_on_selectable();
+        true
+    }
+
+    fn cycle_tab(&mut self, forward: bool) -> bool {
+        let now = self.stack.first().map(|c| c.page).unwrap_or(0).min(self.tabs.saturating_sub(1));
+        let n = self.tabs;
+        if n <= 1 {
+            return false;
+        }
+        let to = if forward { (now + 1) % n } else { (now + n - 1) % n };
+        self.switch_tab(to)
+    }
+
+    fn letter_jump(&mut self) -> bool {
+        let listed = self.listed();
+        let n = listed.len();
+        if n == 0 {
+            return false;
+        }
+        let cur = listed
+            .get(self.cursor().selected)
+            .and_then(|i| i.label.chars().find(|c| c.is_ascii_alphabetic()))
+            .map(|c| c.to_ascii_uppercase())
+            .unwrap_or('A');
+        let start = self.cursor().selected;
+        let mut best: Option<(char, usize)> = None;
+        for k in 1..=n {
+            let i = (start + k) % n;
+            if listed[i].header {
+                continue;
+            }
+            let ch = listed[i]
+                .label
+                .chars()
+                .find(|c| c.is_ascii_alphabetic())
+                .map(|c| c.to_ascii_uppercase())
+                .unwrap_or('A');
+            if ch > cur && best.is_none_or(|(b, _)| ch < b) {
+                best = Some((ch, i));
+            }
+        }
+        let i = if let Some((_, i)) = best {
+            i
+        } else {
+            // Wrap to the earliest letter group.
+            listed
+                .iter()
+                .enumerate()
+                .filter(|(_, it)| !it.header)
+                .min_by_key(|(_, it)| {
+                    it.label
+                        .chars()
+                        .find(|c| c.is_ascii_alphabetic())
+                        .map(|c| c.to_ascii_uppercase())
+                        .unwrap_or('A')
+                })
+                .map(|(i, _)| i)
+                .unwrap_or(start)
+        };
+        if i == start {
+            return false;
+        }
+        self.cursor_mut().selected = i;
+        self.scroll_to_selection();
+        true
     }
 
     fn reset_list_cursor(&mut self) {
         let c = self.cursor_mut();
         c.selected = 0;
         c.scroll = 0;
+        self.land_on_selectable();
+        self.clear_soft_message();
+    }
+
+    /// Clears success and help messages; errors stay until they expire.
+    fn clear_soft_message(&mut self) {
+        if let Some((_, FooterKind::Error, _)) = &self.message {
+            return;
+        }
+        // A warning from pressing a disabled row has a 10 s countdown; leave it only if still running
+        // and of kind Error. Warn from a press is timed: keep until expire() unless it's just "while selected".
+        if let Some((_, FooterKind::Warn, at)) = &self.message
+            && at.elapsed() < std::time::Duration::from_secs(10)
+        {
+            // Pressed-to-restart warnings stay; idle "while selected" warnings are rewritten in view().
+            return;
+        }
         self.message = None;
     }
 
@@ -287,6 +572,7 @@ impl Menu {
             return false;
         }
         let count = self.listed().len();
+        let _ = count;
         match input {
             Input::Toggle => unreachable!(),
             Input::Type(c) => {
@@ -304,14 +590,32 @@ impl Menu {
                 if count == 0 {
                     return false;
                 }
-                let c = self.cursor_mut();
-                c.selected = match input {
-                    Input::Up => (c.selected + count - 1) % count,
-                    _ => (c.selected + 1) % count,
-                };
-                self.scroll_to_selection();
-                self.message = None;
-                true
+                let moved = self.move_sel(if input == Input::Up { -1 } else { 1 });
+                if moved {
+                    self.clear_soft_message();
+                }
+                moved
+            }
+            Input::TabNext => {
+                let ok = self.cycle_tab(true);
+                if ok {
+                    self.clear_soft_message();
+                }
+                ok
+            }
+            Input::TabPrev => {
+                let ok = self.cycle_tab(false);
+                if ok {
+                    self.clear_soft_message();
+                }
+                ok
+            }
+            Input::LetterJump => {
+                let ok = self.letter_jump();
+                if ok {
+                    self.clear_soft_message();
+                }
+                ok
             }
             Input::Left | Input::Right => {
                 let Some(item) = self.selected().cloned() else {
@@ -351,14 +655,18 @@ impl Menu {
                 };
                 match item.kind {
                     Kind::Submenu(page) => {
-                        if page < self.pages.len() {
+                        if self.is_tab(page) {
+                            self.switch_tab(page);
+                            self.clear_soft_message();
+                        } else if page < self.pages.len() {
                             self.filter.clear();
                             self.stack.push(Cursor {
                                 page,
                                 selected: 0,
                                 scroll: 0,
                             });
-                            self.message = None;
+                            self.land_on_selectable();
+                            self.clear_soft_message();
                         }
                     }
                     Kind::Toggle => {
@@ -366,10 +674,24 @@ impl Menu {
                         self.apply(&item, Value::Bool(!on), backend);
                     }
                     Kind::Action => self.apply(&item, Value::None, backend),
+                    Kind::Choice(options) if is_segment(options) => {
+                        let i = match backend.value(item.id) {
+                            Value::Index(i) => i,
+                            Value::Bool(on) => usize::from(on),
+                            _ => 0,
+                        };
+                        let n = options.len().max(1);
+                        self.apply(&item, Value::Index((i + 1) % n), backend);
+                    }
                     // Moved with Left and Right; Enter says how.
                     Kind::Number { .. } | Kind::Choice(_) => {
-                        self.message = Some(("Use Left and Right to change it.".into(), false));
+                        self.message = Some((
+                            "Use Left and Right to change it.".into(),
+                            FooterKind::Help,
+                            std::time::Instant::now(),
+                        ));
                     }
+                    Kind::Header => {}
                 }
                 true
             }
@@ -382,30 +704,32 @@ impl Menu {
                 self.filter.clear();
                 if self.stack.len() > 1 {
                     self.stack.pop();
+                    self.clear_soft_message();
                 } else {
                     self.open = false;
+                    self.message = None;
                 }
-                self.message = None;
                 true
             }
         }
     }
 
     fn apply(&mut self, item: &Item, value: Value, backend: &mut dyn Backend) {
+        let now = std::time::Instant::now();
         if let Err(why) = backend.available(item.id) {
-            self.message = Some((why, true));
+            self.message = Some((why, FooterKind::Warn, now));
             return;
         }
         self.message = match backend.set(item.id, value) {
-            Ok(Some(line)) => Some((line, false)),
+            Ok(Some(line)) => Some((line, FooterKind::Success, now)),
             Ok(None) => None,
-            Err(why) => Some((why, true)),
+            Err(why) => Some((why, FooterKind::Error, now)),
         };
     }
 
     /// Moves the selection a screenful down (or up) a page longer than the screen; whether it moved.
     fn turn_page(&mut self, forward: bool) -> bool {
-        let (count, visible) = (self.listed().len(), self.visible);
+        let (count, visible) = (self.listed().len(), self.list_visible());
         if count <= visible {
             return false;
         }
@@ -422,7 +746,7 @@ impl Menu {
 
     /// Keeps the selected item among the rows shown.
     fn scroll_to_selection(&mut self) {
-        let visible = self.visible;
+        let visible = self.list_visible();
         let c = self.cursor_mut();
         if c.selected < c.scroll {
             c.scroll = c.selected;
@@ -437,57 +761,167 @@ impl Menu {
         let page = self.page();
         let listed = self.listed();
         let count = listed.len();
-        let end = (c.scroll + self.visible).min(count);
+        let visible = self.list_visible();
+        let end = (c.scroll + visible).min(count);
+        let query = self.filter.as_str();
         let rows = listed[c.scroll.min(end)..end]
             .iter()
-            .map(|item| Row {
-                label: item.label.to_owned(),
-                right: right(item, backend.value(item.id)),
-                enabled: backend.available(item.id).is_ok(),
+            .map(|item| {
+                let enabled = item.header || backend.available(item.id).is_ok();
+                let chip = chip_for(item, backend);
+                Row {
+                    label: item.label.to_owned(),
+                    right: right(item, backend.value(item.id)),
+                    enabled,
+                    group_header: item.header,
+                    chip,
+                    match_ranges: if query.is_empty() { Vec::new() } else { match_ranges(item.label, query) },
+                }
             })
             .collect();
-        let (footer, footer_warns) = match (&self.message, self.selected()) {
-            (Some((line, warns)), _) => (line.clone(), *warns),
-            (None, Some(item)) => match backend.available(item.id) {
-                Ok(()) => (item.help.to_owned(), false),
-                Err(why) => (why, true),
-            },
-            (None, None) if page.searchable => ("No match. Type to filter, Backspace to edit.".into(), false),
-            (None, None) => (String::new(), false),
-        };
-        let footer = if page.searchable && self.message.is_none() {
-            let typed = if self.filter.is_empty() {
-                "Type to filter.".to_owned()
-            } else {
-                format!("Filter: {}_", self.filter)
-            };
-            if footer.is_empty() {
-                typed
-            } else {
-                format!("{typed}  {footer}")
+        let now = std::time::Instant::now();
+        let (mut footer, mut footer_kind, mut footer_progress, mut footer_fade) =
+            (String::new(), FooterKind::Help, None, 1.0);
+        match (&self.message, self.selected()) {
+            (Some((line, kind, at)), _) => {
+                footer = line.clone();
+                footer_kind = *kind;
+                let life = match kind {
+                    FooterKind::Error | FooterKind::Warn => 10_000.0,
+                    FooterKind::Success => 4_000.0,
+                    _ => 0.0,
+                };
+                if life > 0.0 {
+                    let ms = at.elapsed().as_secs_f32() * 1000.0;
+                    footer_progress = Some((1.0 - ms / life).clamp(0.0, 1.0));
+                    if ms > life - 500.0 {
+                        footer_fade = ((life - ms) / 500.0).clamp(0.0, 1.0);
+                    }
+                }
+                let _ = now;
             }
-        } else {
-            footer
-        };
-        View {
-            caption: page.title.to_uppercase(),
-            counter: if count == 0 {
-                "0 / 0".into()
-            } else {
-                format!("{} / {}", c.selected + 1, count)
+            (None, Some(item)) => match backend.available(item.id) {
+                Ok(()) => {
+                    footer = item.help.to_owned();
+                    footer_kind = FooterKind::Help;
+                }
+                Err(why) => {
+                    footer = why;
+                    footer_kind = FooterKind::Warn;
+                }
             },
+            (None, None) => {}
+        }
+        let search = if page.searchable {
+            let noun = search_noun(page.title);
+            let total = page
+                .items
+                .iter()
+                .filter(|i| !i.header && !i.pinned && !i.hide_when_searching)
+                .count();
+            let shown = listed.iter().filter(|i| !i.pinned && !i.header).count();
+            Some(SearchView { query: self.filter.clone(), total, shown, noun })
+        } else {
+            None
+        };
+        let counter = if let Some(s) = &search {
+            if s.query.is_empty() {
+                format!("{} {}", s.total, s.noun)
+            } else {
+                format!("{} of {}", s.shown, s.total)
+            }
+        } else if count == 0 {
+            "0 / 0".into()
+        } else {
+            format!("{} / {}", c.selected + 1, count)
+        };
+        let crumb = if self.depth() > 0 {
+            self.stack.first().and_then(|root| self.pages.get(root.page)).map(|p| p.title.to_owned())
+        } else {
+            None
+        };
+        let hint = match self.selected().map(|i| &i.kind) {
+            Some(Kind::Number { .. } | Kind::Choice(_)) => HintMode::Slider,
+            _ if page.searchable => HintMode::Search,
+            _ => HintMode::List,
+        };
+        let tabs = (0..self.tabs)
+            .filter_map(|i| {
+                self.pages.get(i).map(|p| TabView { name: p.title, enabled: true })
+            })
+            .collect();
+        let tab = self.stack.first().map(|c| c.page).unwrap_or(0).min(self.tabs.saturating_sub(1));
+        View {
+            caption: page.title.to_owned(),
+            crumb,
+            counter,
             rows,
-            highlight: c.selected - c.scroll.min(c.selected),
+            highlight: c.selected.saturating_sub(c.scroll.min(c.selected)),
             more_above: c.scroll > 0,
             more_below: end < count,
             footer,
-            footer_warns,
+            footer_kind,
+            footer_warns: matches!(footer_kind, FooterKind::Warn | FooterKind::Error),
             depth: self.depth(),
             page: c.page,
             scroll: c.scroll,
-            search: page.searchable.then(|| self.filter.clone()),
+            search,
+            tabs,
+            tab,
+            hint,
+            ready: crate::knobs::game_ready(),
+            footer_progress,
+            footer_fade,
         }
     }
+}
+
+fn search_noun(title: &str) -> &'static str {
+    if title.eq_ignore_ascii_case("weapons") {
+        "weapons"
+    } else {
+        "models"
+    }
+}
+
+fn is_segment(options: &[&str]) -> bool {
+    options.len() <= 3 && options.iter().all(|s| s.len() <= 10)
+}
+
+fn chip_for(item: &Item, backend: &dyn Backend) -> Option<String> {
+    if item.id == "ped.yourself" && crate::knobs::yourself_chip() {
+        return Some("Current".into());
+    }
+    if let Some(hash) = item.id.strip_prefix("ped.")
+        && hash.len() == 16
+        && let Ok(h) = u64::from_str_radix(hash, 16)
+        && crate::knobs::current_ped() == Some(h)
+    {
+        return Some("Current".into());
+    }
+    let _ = backend;
+    None
+}
+
+fn match_ranges(label: &str, query: &str) -> Vec<(usize, usize)> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let lower = label.to_ascii_lowercase();
+    let q = q.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(at) = lower[i..].find(&q) {
+        let start = i + at;
+        let end = start + q.len();
+        out.push((start, end));
+        i = end.max(start + 1);
+        if i > lower.len() {
+            break;
+        }
+    }
+    out
 }
 
 /// The right side of an item's row.
@@ -498,15 +932,29 @@ fn right(item: &Item, value: Value) -> Right {
         (Kind::Toggle, _) => Right::Toggle(false),
         (
             Kind::Number {
-                decimals, suffix, ..
+                min, max, decimals, suffix, ..
             },
             Value::Number(v),
-        ) => Right::Value(format!("{v:.prec$}{suffix}", prec = usize::from(*decimals))),
+        ) => {
+            let span = (*max - *min).abs().max(1e-9);
+            let frac = ((v - *min) / span).clamp(0.0, 1.0) as f32;
+            let ticks = if span <= 10.0 && span.fract() == 0.0 { span as u32 } else { 0 };
+            Right::Slider {
+                frac,
+                ticks,
+                text: format!("{v:.prec$}{suffix}", prec = usize::from(*decimals)),
+            }
+        }
+        (Kind::Choice(options), Value::Index(i)) if is_segment(options) => {
+            Right::Segment { opts: options, index: i.min(options.len().saturating_sub(1)) }
+        }
         (Kind::Choice(options), Value::Index(i)) => {
             Right::Value(options.get(i).copied().unwrap_or("?").to_owned())
         }
-        // A value the backend does not have (a feature not there).
-        (Kind::Number { .. }, _) => Right::Value("--".into()),
+        (Kind::Number { .. }, _) => Right::Slider { frac: 0.0, ticks: 0, text: "--".into() },
+        (Kind::Choice(options), _) if is_segment(options) => {
+            Right::Segment { opts: options, index: 0 }
+        }
         (Kind::Choice(options), _) => {
             Right::Value(options.first().copied().unwrap_or("--").to_owned())
         }
@@ -572,12 +1020,12 @@ mod tests {
                 ),
                 Item::new("a", "Action", "acts", Kind::Action),
                 Item::new("xa", "Missing", "absent", Kind::Action),
-            ], searchable: false};
+            ], searchable: false, tab: false};
         let sub = Page {
             title: "Sub",
             items: (0..12)
                 .map(|_| Item::new("s", "Row", "", Kind::Action))
-                .collect(), searchable: false};
+                .collect(), searchable: false, tab: false};
         let mut m = Menu::new(vec![main, sub], 5);
         m.handle(Input::Toggle, &mut Fake::default());
         m
@@ -589,7 +1037,7 @@ mod tests {
         let mut m = Menu::new(
             vec![Page {
                 title: "P",
-                items: vec![Item::new("t", "T", "", Kind::Toggle)], searchable: false}],
+                items: vec![Item::new("t", "T", "", Kind::Toggle)], searchable: false, tab: false}],
             3,
         );
         assert!(!m.is_open());
@@ -680,7 +1128,7 @@ mod tests {
         let (mut m, mut b) = (menu(), Fake::default());
         m.handle(Input::Down, &mut b);
         m.handle(Input::Down, &mut b);
-        assert_eq!(m.view(&b).rows[2].right, Right::Value("1.0x".into()));
+        assert!(matches!(m.view(&b).rows[2].right, Right::Slider { ref text, .. } if text == "1.0x"));
         m.handle(Input::Right, &mut b);
         m.handle(Input::Right, &mut b);
         assert_eq!(b.value("n"), Value::Number(2.0));
@@ -705,7 +1153,11 @@ mod tests {
         }
         m.handle(Input::Left, &mut b);
         assert_eq!(b.value("c"), Value::Index(2));
-        assert_eq!(m.view(&b).rows[3].right, Right::Value("three".into()));
+        match &m.view(&b).rows[3].right {
+            Right::Value(s) => assert_eq!(s, "three"),
+            Right::Segment { opts, index } => assert_eq!(opts[*index], "three"),
+            other => panic!("{other:?}"),
+        }
         m.handle(Input::Right, &mut b);
         m.handle(Input::Right, &mut b);
         assert_eq!(b.value("c"), Value::Index(1));
@@ -741,10 +1193,10 @@ mod tests {
         // Page 1 is volatile and now shorter: back to the first page.
         let main = Page {
             title: "Main",
-            items: vec![Item::new("sub", "Sub", "", Kind::Submenu(1))], searchable: false};
+            items: vec![Item::new("sub", "Sub", "", Kind::Submenu(1))], searchable: false, tab: false};
         let sub = Page {
             title: "Sub",
-            items: vec![Item::new("s", "Row", "", Kind::Action)], searchable: false};
+            items: vec![Item::new("s", "Row", "", Kind::Action)], searchable: false, tab: false};
         m.replace_pages(vec![main.clone(), sub.clone()], 1);
         assert_eq!((m.depth(), m.page().title), (0, "Main"));
         assert_eq!(m.selected().unwrap().id, "sub");
@@ -755,7 +1207,7 @@ mod tests {
         // A page that is gone is popped whatever.
         let only = Page {
             title: "Only",
-            items: vec![], searchable: false};
+            items: vec![], searchable: false, tab: false};
         m.replace_pages(vec![only], 5);
         assert_eq!((m.depth(), m.page().title), (0, "Only"));
         assert!(m.selected().is_none());
@@ -768,7 +1220,7 @@ mod tests {
         let (m, b) = (menu(), Fake::default());
         let v = m.view(&b);
         assert_eq!(v.rows[0].right, Right::Submenu);
-        assert_eq!(v.caption, "MAIN");
+        assert_eq!(v.caption, "Main");
         assert_eq!(v.rows[4].right, Right::Nothing);
     }
 
@@ -784,7 +1236,7 @@ mod tests {
         assert_eq!(m.selected().unwrap().id, "xa");
         assert!(b.done.is_empty(), "nothing is done by a page turn");
         // A page that fits the screen does not turn.
-        let mut short = Menu::new(vec![Page { title: "P", items: vec![Item::new("a", "A", "", Kind::Action)], searchable: false}], 5);
+        let mut short = Menu::new(vec![Page { title: "P", items: vec![Item::new("a", "A", "", Kind::Action)], searchable: false, tab: false}], 5);
         short.handle(Input::Toggle, &mut b);
         assert!(!short.handle(Input::Right, &mut b) && !short.handle(Input::Left, &mut b));
         // The sub page has 12 rows and shows 5.
@@ -816,17 +1268,17 @@ mod tests {
                 Item::new("ped.bbbb", "Lucia", "l", Kind::Action),
                 Item::new("ped.cccc", "Mandy", "m", Kind::Action),
             ],
-            searchable: true,
+            searchable: true, tab: false,
         };
         let mut b = Fake::default();
         let mut m = Menu::new(vec![page], 11);
         m.handle(Input::Toggle, &mut b);
         assert_eq!(m.view(&b).rows.len(), 3);
-        assert_eq!(m.view(&b).search.as_deref(), Some(""));
-        assert!(m.view(&b).footer.contains("Type to filter"));
+        assert_eq!(m.view(&b).search.as_ref().map(|s| s.query.as_str()), Some(""));
+        assert!(m.view(&b).search.is_some() && m.view(&b).search.as_ref().unwrap().query.is_empty());
         assert!(m.handle(Input::Type('j'), &mut b));
         assert_eq!(m.view(&b).rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Jason"]);
-        assert_eq!(m.view(&b).search.as_deref(), Some("j"));
+        assert_eq!(m.view(&b).search.as_ref().map(|s| s.query.as_str()), Some("j"));
         assert!(m.handle(Input::Type('x'), &mut b));
         assert!(m.view(&b).rows.is_empty());
         assert!(m.handle(Input::Back, &mut b));

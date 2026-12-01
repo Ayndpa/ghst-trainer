@@ -24,7 +24,7 @@ use crate::input::{Held, Keys, Withheld};
 use crate::knobs;
 use crate::hotkeys::{Action, Hotkeys, VK_F1, YieldToVictory};
 use crate::model::{Backend as _, Input, Menu, Value, View};
-use crate::paint::{Fonts, Layers, paint};
+use crate::paint::{Anim, Fonts, Layers, paint_with};
 use crate::tree::{Leonida, pages};
 
 /// Rows shown at once.
@@ -141,7 +141,7 @@ pub fn frame(height: u32) -> Option<Frame> {
 
 /// The scale for a picture `height` lines high.
 pub fn scale_for(height: u32) -> f32 {
-    (height.max(1) as f32 / 1080.0 * knobs::MENU_SCALE.get()).max(0.25)
+    (height.max(1) as f32 / 1080.0 * knobs::MENU_SCALE.get()).max(0.6)
 }
 
 /// Starts the menu's thread (once; nothing when disabled or off Windows).
@@ -169,6 +169,12 @@ pub struct App {
     source: Box<dyn FontSource + Send>,
     last: Option<(View, f32)>,
     painted_at: Option<Instant>,
+    highlight_at: Option<(usize, Instant, usize, usize)>,
+    typed_at: Option<Instant>,
+    last_device_pad: bool,
+    opened_at: Option<Instant>,
+    closing_since: Option<Instant>,
+    weights: Vec<f32>,
 }
 
 impl App {
@@ -180,12 +186,49 @@ impl App {
             source,
             last: None,
             painted_at: None,
+            highlight_at: None,
+            typed_at: None,
+            last_device_pad: false,
+            opened_at: None,
+            closing_since: None,
+            weights: Vec::new(),
         }
     }
 
     /// Applies `input`; whether something changed.
     pub fn handle(&mut self, input: Input) -> bool {
-        self.menu.handle(input, &mut self.backend)
+        if matches!(input, Input::Type(_)) {
+            self.typed_at = Some(Instant::now());
+        }
+        let was_open = self.menu.is_open();
+        let changed = self.menu.handle(input, &mut self.backend);
+        if !was_open && self.menu.is_open() {
+            self.opened_at = Some(Instant::now());
+            self.closing_since = None;
+        }
+        if was_open && !self.menu.is_open() {
+            self.closing_since = Some(Instant::now());
+        }
+        changed
+    }
+
+    pub fn note_pad(&mut self, pad: bool) {
+        if pad {
+            self.last_device_pad = true;
+        }
+    }
+
+    pub fn note_key(&mut self) {
+        self.last_device_pad = false;
+    }
+
+    #[cfg(test)]
+    fn settle(&mut self) {
+        crate::knobs::set_game_ready(true);
+        self.opened_at = Some(Instant::now() - Duration::from_secs(2));
+        self.typed_at = None;
+        self.weights.clear();
+        self.last = None;
     }
 
     /// Does a hotkey's action, as its row on the menu would (a toggle flips); what happened, for the log.
@@ -203,27 +246,130 @@ impl App {
         }
     }
 
-    /// A new picture if the view or the scale changed since the last.
+    /// A new picture if the view, the scale, or an animation clock changed since the last.
     pub fn repaint(&mut self, scale: f32) -> Option<Layers> {
         if let Some((line, warns)) = crate::knobs::take_notice() {
             self.menu.show(line, warns);
         }
+        let now = Instant::now();
+        self.menu.expire(now);
         let view = self.menu.view(&self.backend);
+        let motion = knobs::motion();
+        let animating = self.tick_anim(&view, now, motion);
         if self
             .last
             .as_ref()
             .is_some_and(|(v, s)| *v == view && *s == scale)
+            && !animating
         {
             return None;
         }
         if self.fonts.as_ref().is_none_or(|f| f.scale != scale) {
             self.fonts = Some(Fonts::new(&*self.source, scale));
         }
-        let layers = paint(&view, self.fonts.as_ref()?);
+        let anim = self.anim_now(&view, now, motion);
+        let started = Instant::now();
+        let layers = paint_with(&view, self.fonts.as_ref()?, &anim);
+        if started.elapsed() >= Duration::from_millis(6) {
+            knobs::PAINT_SLOW.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.last = Some((view, scale));
-        self.painted_at = Some(Instant::now());
+        self.painted_at = Some(now);
         Some(layers)
     }
+
+    fn tick_anim(&mut self, view: &View, now: Instant, motion: crate::theme::Motion) -> bool {
+        let rows = view.rows.len();
+        let hl = view.highlight;
+        let page = view.page;
+        let scroll = view.scroll;
+        let jump = self.highlight_at.is_none_or(|(_, _, p, s)| p != page || s != scroll);
+        match &self.highlight_at {
+            Some((old, at, p, s)) if *old != hl && *p == page && *s == scroll && !motion.skip() => {
+                // Echo the old row; snap the new one.
+                if self.weights.len() != rows {
+                    self.weights = vec![0.0; rows];
+                }
+                if *old < self.weights.len() {
+                    self.weights[*old] = 0.30;
+                }
+                let _ = at;
+            }
+            _ => {}
+        }
+        if self.weights.len() != rows {
+            self.weights = vec![0.0; rows];
+        }
+        if jump {
+            self.weights.fill(0.0);
+        }
+        if hl < self.weights.len() {
+            self.weights[hl] = 1.0;
+        }
+        self.highlight_at = Some((hl, now, page, scroll));
+        let footer = view.footer_progress.is_some();
+        let typed = self.typed_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(800));
+        let echo = self.weights.iter().any(|w| *w > 0.0 && *w < 1.0);
+        let start = !view.ready;
+        let open = self.opened_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(220));
+        footer || typed || echo || start || open || view.search.is_some()
+    }
+
+    fn anim_now(&mut self, view: &View, now: Instant, motion: crate::theme::Motion) -> Anim {
+        // Decay echoes.
+        if !motion.skip() {
+            for (i, w) in self.weights.iter_mut().enumerate() {
+                if i == view.highlight {
+                    *w = 1.0;
+                } else if *w > 0.0 {
+                    *w = (*w - 1.0 / 16.0).max(0.0); // ~260 ms at 60 Hz
+                }
+            }
+        } else {
+            self.weights = Anim::still(view.highlight, view.rows.len()).weights;
+        }
+        let typed_ago = self.typed_at.map(|t| now.duration_since(t).as_secs_f32() * 1000.0).unwrap_or(10_000.0);
+        let caret_on = if typed_ago <= 600.0 {
+            true
+        } else {
+            let ms = now.duration_since(self.opened_at.unwrap_or(now)).as_millis();
+            (ms / 530).is_multiple_of(2)
+        };
+        let pulse = {
+            let t = now.duration_since(self.opened_at.unwrap_or(now)).as_secs_f32();
+            0.45 + 0.55 * (t * std::f32::consts::TAU / 1.2).sin().abs()
+        };
+        let (alpha, slide, slice) = if motion.skip() {
+            (255, 0, 3.0)
+        } else if let Some(at) = self.opened_at {
+            let ms = now.duration_since(at).as_secs_f32() * 1000.0;
+            let t = (ms / 140.0).clamp(0.0, 1.0);
+            let e = 1.0 - (1.0 - t).powi(3);
+            let st = (ms / 220.0).clamp(0.0, 1.0);
+            let se = 1.0 - (1.0 - st).powi(3);
+            ((e * 255.0) as u8, ((1.0 - e) * 16.0 * view_scale(view)) as i32, 10.0 + (3.0 - 10.0) * se)
+        } else {
+            (255, 0, 3.0)
+        };
+        Anim {
+            weights: self.weights.clone(),
+            press: 0.0,
+            typed_ago_ms: typed_ago,
+            caret_on,
+            starting_pulse: pulse,
+            opacity: knobs::MENU_OPACITY.get().clamp(0.80, 1.0),
+            hint_pad: self.last_device_pad,
+            motion,
+            wordmark_slice: slice,
+            alpha,
+            slide,
+        }
+    }
+}
+
+fn view_scale(view: &View) -> f32 {
+    let _ = view;
+    1.0
 }
 
 /// The system's fonts where there are, else the dot font.
@@ -260,9 +406,20 @@ fn run() {
         } else {
             Held::default()
         };
+        if pad != 0 {
+            app.note_pad(true);
+        } else if focused {
+            // Keyboard activity is noted when a menu key is down.
+            if crate::input::KEYS.iter().any(|(vk, _)| crate::poll::down(*vk)) {
+                app.note_key();
+            }
+        }
         let held = held.union(Held::of_pad(pad));
         let mut changed = false;
         for input in keys.step(held, now) {
+            changed |= app.handle(input);
+        }
+        if let Some(input) = keys.release_rb(pad) {
             changed |= app.handle(input);
         }
         if focused && app.menu.searching() {
@@ -285,8 +442,13 @@ fn run() {
         SEARCHING.store(u16::from(app.menu.searching()), Ordering::Relaxed);
         // Closed: presents stop drawing at once. Opened: once its picture
         // is painted (below), so no present shows the one from last time.
-        if !open && is_open() {
+        let closing = app.closing_since.is_some_and(|t| t.elapsed() < Duration::from_millis(100));
+        if !open && is_open() && !closing {
             knobs::set_work(knobs::DRAW, false);
+        }
+        if closing {
+            // Keep the last picture up so the overlay can fade it out.
+            changed = true;
         }
         let mask = withheld.update(open, |vk| focused && crate::poll::down(vk));
         WITHHELD_KEYS.store(mask, Ordering::Relaxed);
@@ -294,12 +456,12 @@ fn run() {
             if open { crate::input::PAD_MENU } else { 0 },
             Ordering::Relaxed,
         );
-        if open {
+        if open || closing {
             // Things change behind the menu too (the title's answers):
-            // looked at twice a second.
+            // looked at twice a second. Animations need ~60 Hz.
             let stale = app
                 .painted_at
-                .is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(16));
             if changed
                 || stale
                 || app
@@ -315,7 +477,10 @@ fn run() {
                     app.painted_at = Some(Instant::now());
                 }
             }
-            if !is_open() {
+            if !is_open() && !closing {
+                knobs::set_work(knobs::DRAW, true);
+            }
+            if open && !is_open() {
                 knobs::set_work(knobs::DRAW, true);
             }
         }
@@ -328,14 +493,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_preview_is_painted_and_repaints_only_on_change() {
+    #[ignore]
+    fn writes_an_afterimage_preview() {
+        let _one = knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = App::new(Box::new(crate::font::Dots));
         app.handle(Input::Toggle);
+        app.settle();
+        let l = app.repaint(1.0).expect("preview paint");
+        let rgb = l.over([12, 16, 20, 255]);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/ui-v0.3.1-preview.png");
+        crate::paint::write_png(&path, l.width, l.height, &rgb).expect("write preview png");
+    }
+
+    #[test]
+    fn a_preview_is_painted_and_repaints_only_on_change() {
+        let _one = knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = App::new(Box::new(crate::font::Dots));
+        app.handle(Input::Toggle);
+        app.settle();
         assert!(app.repaint(1.0).is_some());
         assert!(app.repaint(1.0).is_none());
         app.handle(Input::Down);
         let l = app.repaint(1.0).unwrap();
-        assert_eq!((l.highlight, l.rows), (1, 6));
+        assert_eq!(l.highlight, 1);
+        assert!(l.rows >= 2, "player tab shows several rows, got {}", l.rows);
         assert!(app.repaint(1.5).is_some(), "a new scale paints again");
     }
 
@@ -349,6 +530,7 @@ mod tests {
         // What the thread does then: the first page, open, painted.
         let mut app = App::new(Box::new(crate::font::Dots));
         app.handle(Input::Toggle);
+        app.settle();
         assert!(app.menu.is_open() && app.menu.depth() == 0);
         assert_eq!(app.repaint(1.0).map(|l| l.page), Some(0));
     }

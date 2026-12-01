@@ -1,8 +1,9 @@
 //! Changing the player's ped model: request it, wait until it is in memory, then
 //! `SET_PLAYER_MODEL` (the NativeDB's `CommandChangePlayerModel`). VIper's path spawns a ped and
-//! calls `CHANGE_PLAYER_PED` so the original ped can be switched back to; that spawn uses
-//! `CREATE_PED_FROM_PARAMS`, which is not ported. "Yourself" is the model recorded on the first
-//! successful swap.
+//! calls `CHANGE_PLAYER_PED` so the original ped can be switched back to. The spawn
+//! (`CREATE_PED_FROM_PARAMS`) is ported for companions in [`super::viper_port`]; Character still
+//! uses `SET_PLAYER_MODEL` so a failed swap cannot leave a second ped in the world. "Yourself" is
+//! the model recorded on the first successful swap.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -201,6 +202,7 @@ impl Game {
         };
         log(&format!("update {frame}: {line}"));
         knobs::notify(&line, false);
+        leonida_menu::knobs::set_current_ped(if p.0.is_none() { None } else { Some(want) });
         Ok(())
     }
 }

@@ -2,7 +2,8 @@
 
 A trainer menu for GTA VI on [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA), as a drop-in mod
 DLL: [VIper](https://github.com/viper-community/viper)'s trainer menu (its pages, rows and hotkeys) on the F4 menu
-from [Mandy](https://github.com/ProjectLeonida/mandy), with a dark theme and a purple accent. You don't patch
+from [Mandy](https://github.com/ProjectLeonida/mandy), with Pixel's Afterimage look (an ink-glass panel, ecto and
+sodium accents, no purple). You don't patch
 VIctory: VIctory loads every DLL in its mods folder before the game starts.
 
 Single player only. It doesn't contain or download any game files, and it doesn't go online.
@@ -31,13 +32,18 @@ folder. Nothing else is changed: no game files, no settings and no VIctory files
 | **Up / Down** (or numpad 8 / 2) | d-pad up / down | Move |
 | **Left / Right** (or numpad 4 / 6) | d-pad left / right | Change a value; on a long list, a page up or down |
 | **Enter** (or numpad 5) | A | Select or switch on and off |
+| **Tab** (or numpad 9) | RB (on release) | Next tab |
+| **Shift+Tab** (or numpad 7) | LB | Previous tab |
 | **Letters, digits, space, -** | | On a searchable page (vehicles, weapons, characters): type to filter |
+| | Y | Jump to the next first-letter group on a long list |
 | **Backspace** (or numpad 0) | B | On a searchable page, delete the last letter of the filter; if it is empty, go back |
 | **F1** | | Closes GHST's menu, so VIctory's own F1 menu gets the keys |
 
 While the menu is open the game doesn't see these keys and buttons, so the arrows don't move the camera or the
-character. On a searchable page, letters, digits, space and minus are hidden too, only while that page is open.
-Everything else (WASD, the mouse, every other key) still reaches the game and VIctory. A key that closed
+character. On a searchable page, letters, digits, space and minus are hidden too, only while that page is open
+(the live search field is always focused; same as v0.3.0). RB+d-pad left still closes the menu; that RB press
+does not also change tabs (Tab Next fires on RB release, and only if Left was not held). Everything else
+(WASD, the mouse, every other key) still reaches the game and VIctory. A key that closed
 the menu stays hidden from the game until you let it go. While the menu is closed nothing is hidden.
 
 ## Hotkeys
@@ -52,23 +58,24 @@ the menu closed, are never hidden from the game, and can be changed or switched 
 | **Shift+F5** | F7 | Clear wanted level |
 | **Shift+F6** | F8 | Never wanted (on/off) |
 | **Shift+F10** | F9 | Invincible (on/off) |
-| **F10** | F10 | Spawn companion (dimmed: not ported yet) |
-| **F11** | F11 | Spawn prop (dimmed: not ported yet) |
+| **F10** | F10 | Spawn companion (a ped 3 m ahead, facing you; copies a nearby ped or you, or `companion` in the ini) |
+| **F11** | F11 | Spawn prop (on the ground 2 m ahead; copies a nearby prop, or `prop` in the ini) |
 | **F12** | F12 | Inspect: what the trainer sees, into the log |
-| **Shift+F12** | Shift+F12 | What am I looking at (dimmed: not ported yet) |
+| **Shift+F12** | Shift+F12 | What am I looking at (a line probe up to 60 m; the result is in the footer and the log) |
 
 ## What's in the menu
 
-VIper's layout: **Spawn vehicle**, **Player**, **Vehicle**, **Weapons**, **World**, then **Settings**.
+Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons**, **Vehicles**, **Boats**,
+**Aircraft**, **Teleport**, **World**, **Settings**.
 
 | Page | Rows |
 |---|---|
-| Spawn vehicle | All 325 vehicle models (type to filter), plus any in `ghst-trainer-vehicles.txt`; boats and aircraft on their own searchable Boats and Aircraft pages |
-| Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level, Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status, Criminal status (dimmed) |
-| Vehicle | Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power |
+| Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level, Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status and Criminal status (1-4, or leave them to the story) |
+| Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power; then land models (type to filter). Boats and Aircraft are their own tabs. |
 | Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), then 57 weapons by group (type to filter) |
-| World | Teleport to waypoint, Morning / Noon / Evening / Night, Freeze time, Weather (15 types, Natural, Freeze), Slow motion, Time of day, Teleport (save, load, forward 10 m), Inspect; Clear area, Skip mission, Skip checkpoint, Skip cutscene, Spawn companion, Spawn prop, What am I looking at (dimmed) |
-| Settings | Menu size, Hotkeys, About |
+| Teleport | Teleport to waypoint, save / load / forward 10 m |
+| World | Morning / Noon / Evening / Night, Freeze time, Weather (15 types, Natural, Freeze), Slow motion, Time of day, Inspect, Clear area (ambient traffic and people within 60 m), Skip mission, Skip checkpoint on fail, Skip cutscene, Spawn companion (F10), Spawn prop (F11), What am I looking at (Shift+F12) |
+| Settings | Menu size, Menu side (top right by default), Panel opacity (90% default, 80-100%), Motion, **Allow mission script patches** (off by default), Hotkeys, About |
 
 Every row is done by the game's own code, on the game's own thread, in one of three ways:
 
@@ -83,7 +90,7 @@ Every row is done by the game's own code, on the game's own thread, in one of th
 A row that can't work in your run stays on its page, **dimmed**, and the line at the bottom of the menu says why
 (a native or a site not found in your build, no player yet, not in a vehicle). The same reasons are in the log.
 
-To list more vehicles first on the Spawn vehicle page, copy `ghst-trainer-vehicles.example.txt` to
+To list more vehicles first on the Vehicles tab, copy `ghst-trainer-vehicles.example.txt` to
 `ghst-trainer-vehicles.txt` beside the DLL and put one model name on each line.
 
 ## The log
@@ -156,11 +163,26 @@ looking for its code, or "scan failed: ..." with what was missing).
 - Character swap is on foot only. It requests the model and waits up to about 5 s; if the model does not load, the
   menu says so and nothing is changed. "Yourself" is the model recorded on the first successful swap in that run
   (not a saved outfit). VIper's spawn-a-ped-and-`CHANGE_PLAYER_PED` path is not used: the param block for
-  `CREATE_PED_FROM_PARAMS` is not ported. The game's `SET_PLAYER_MODEL` is used instead.
+  `CREATE_PED_FROM_PARAMS` (used for companions). The game's `SET_PLAYER_MODEL` is used instead so a failed
+  swap cannot leave a second ped in the world.
 - "Give as pickups" adds the weapon as usual, then equips it and calls `DROP_PED_WEAPON`, so it lands at your feet
   (not a guaranteed point in front of you). `CREATE_PICKUP` is not used: its hashes are not known, and a wrong call
   can crash.
 - Flip upright sets the vehicle's current heading again (VIper's way of righting it) and then places it on the ground.
+- Clear area deletes only ambient peds and vehicles within 60 m (not you, not a mission's entities, at most 30
+  vehicles and 10 people per press, as VIper does). Repeat in a crowded area.
+- Spawn companion uses VIper's `CREATE_PED_FROM_PARAMS` path once the model is loaded (up to about 5 s). Spawn prop
+  copies a nearby prop's model (or `prop` in the ini) and places it on the ground; props are not streamed through
+  model requests.
+- Skip mission and Skip checkpoint on fail patch story-script bytecode, as VIper does. They are **off until you
+  turn on Allow mission script patches** in Settings (or `mission_patches = yes` in the ini), because that can
+  clash with other mods. Skip mission restores the bytes after a short delay. Skip checkpoint is re-applied while
+  the toggle stays on (mission scripts reload on retry). If the bytecode does not match this build, the menu says
+  so and nothing is written.
+- Skip cutscene uses VIper's cutscene manager path (the same as holding the skip button). It does nothing if no
+  scene is skippable yet.
+- Relationship and criminal status are the game's own script commands (tiers 1-4). A pinned level is re-applied
+  about every 2 s. If the story has locked or broken the relationship, the menu says so.
 
 ## Status
 
@@ -169,12 +191,16 @@ Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf`
 (tested in Mandy's runtime) and VIper's runtime; this DLL itself hasn't been played in the game by its authors
 yet, so the VIper rows are untested in-game here. acedeeno confirmed v0.2.3's waypoint teleport in the game.
 
+v0.3.1 paints Pixel's Afterimage look (`design/ui-v0.3.md`, `Theme::CURRENT`) and ports the remaining VIper trainer
+rows that were dimmed in v0.3.0: relationship, criminal, clear area, companion, prop, look-at, skip mission, skip
+checkpoint, and skip cutscene, from VIper's source with the 1.0.2.1 sites, failing safe (log and footer, no crash).
+Skip mission and skip checkpoint stay opt-in (`Allow mission script patches`, off by default). VIper's example
+trainer has no noclip or super-jump; those were not invented. Character still uses `SET_PLAYER_MODEL` (see Known
+risks). A Dots-font preview of the menu is at `design/ui-v0.3.1-preview.png` (Windows uses Segoe UI Black).
+
 v0.3.0 adds a Character page for any ped in the NativeDB list (searchable), a Weapons "Give as pickups" toggle
-persisted in `ghst-trainer.ini`, Flip upright, and type-to-filter on the long lists. The current look is collected
-in one `Theme` type (`crates/leonida-menu/src/theme.rs`) so a later design spec can swap it; this release does not
-restyle. Pixel's `design/ui-v0.3.md` was not in the tree when this was cut. VIper's example trainer has no noclip
-or super-jump; those were not invented. Companion, prop, look-at, clear area, relationship, criminal, skip mission /
-checkpoint / cutscene stay dimmed (see the rows and NOTICE).
+persisted in `ghst-trainer.ini`, Flip upright, and type-to-filter on the long lists. The look was collected
+in one `Theme` type so this cut could swap it; v0.3.0 itself did not restyle (the spec arrived after that tag).
 
 v0.2.3 fixes Teleport to waypoint saying "there is no waypoint on the map" with a waypoint set: in v0.2.1's log VIper's
 waypoint manager was there but its blip and set flag read 0. It now falls back on the map's waypoint place

@@ -58,6 +58,7 @@ use crate::place;
 mod character;
 mod ground;
 mod viper;
+mod viper_port;
 pub use viper::configure;
 
 /// The title's deferred call takes four words: what the function is given, the function, how its argument is
@@ -103,6 +104,8 @@ pub enum Request {
     Viper(viper::Feat, bool),
     /// `None` is "Yourself".
     Character(Option<u64>),
+    /// A formerly dimmed VIper row ([`viper_port`]).
+    Port(viper_port::Extra, Value),
 }
 
 /// The title's functions, each at the address its pattern gave.
@@ -699,6 +702,7 @@ impl Game {
             // SAFETY: forwarded from this function's contract.
             Request::Viper(feat, on) => unsafe { self.viper(feat, on) },
             Request::Character(hash) => unsafe { self.start_character(hash, frame) },
+            Request::Port(extra, value) => unsafe { self.do_extra(extra, value, frame) },
         }
     }
 
@@ -873,6 +877,9 @@ impl Game {
             // SAFETY: forwarded from this function's contract.
             unsafe { self.keep_up(frame) };
         }
+        if viper_port::keep_due(frame) || viper_port::busy() {
+            unsafe { self.keep_port(frame) };
+        }
         if character::busy() {
             let _ = unsafe { self.keep_character(frame) };
         }
@@ -904,6 +911,8 @@ fn work_waits(frame: u64) -> bool {
         || (GOD.load(Ordering::Relaxed) && frame >= GOD_AT.load(Ordering::Relaxed) + GOD_EVERY)
         || (WORLD_ON.load(Ordering::Relaxed) && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY)
         || viper::keep_due(frame)
+        || viper_port::keep_due(frame)
+        || viper_port::busy()
         || ground::busy() || character::busy()
 }
 
@@ -1026,6 +1035,7 @@ fn ours(id: &str) -> bool {
         || id.starts_with("ped.")
         || id == "weapons.pickup"
         || viper::feat(id).is_some()
+        || viper_port::feat(id).is_some()
         || viper::dimmed(id).is_some()
         || TIMES.iter().any(|(row, _, _)| *row == id)
         || matches!(
@@ -1062,6 +1072,9 @@ fn available(id: &str) -> Option<Result<(), String>> {
     if let Some(feat) = viper::feat(id) {
         return Some(game.ready(&[], false).and_then(|()| viper::missing(game, feat).map_or(Ok(()), Err)));
     }
+    if let Some(extra) = viper_port::feat(id) {
+        return Some(game.ready(&[], false).and_then(|()| viper_port::missing(game, extra).map_or(Ok(()), Err)));
+    }
     Some(match id {
         "player.heal" => game.ready(CHEAT_SITES, true),
         "world.inspect" => game.ready(&[], false),
@@ -1096,6 +1109,11 @@ fn available(id: &str) -> Option<Result<(), String>> {
 fn value(id: &str) -> Option<Value> {
     if let Some(feat) = viper::feat(id) {
         return Some(viper::value(feat));
+    }
+    if let Some(extra) = viper_port::feat(id)
+        && let Some(v) = viper_port::value(extra)
+    {
+        return Some(v);
     }
     let game = GAME.get()?;
     Some(match id {
@@ -1147,6 +1165,10 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             };
             Some(format!("Asked the title: {id}{state}."))
         }));
+    }
+    if let Some(extra) = viper_port::feat(id) {
+        ask(Request::Port(extra, value));
+        return Some(Ok(Some(format!("Asked the title: {id}."))));
     }
     Some(match (id, value) {
         ("player.heal", _) => asked(
@@ -1383,6 +1405,7 @@ unsafe fn scan(base: usize, info: &ImageInfo) {
     match catch_unwind(AssertUnwindSafe(|| unsafe { look(base, info) })) {
         Ok(Ok(())) => {
             init().ready();
+            leonida_menu::knobs::set_game_ready(true);
             log("init: ready: the game rows work now");
         }
         Ok(Err(why)) => {

@@ -21,11 +21,17 @@ pub const VK_NUMPAD5: u8 = 0x65;
 pub const VK_NUMPAD6: u8 = 0x66;
 pub const VK_NUMPAD8: u8 = 0x68;
 pub const VK_F4: u8 = 0x73;
+pub const VK_TAB: u8 = 0x09;
+pub const VK_SHIFT: u8 = 0x10;
+pub const VK_LSHIFT: u8 = 0xA0;
+pub const VK_RSHIFT: u8 = 0xA1;
+pub const VK_NUMPAD7: u8 = 0x67;
+pub const VK_NUMPAD9: u8 = 0x69;
 
 /// The keys the menu reads, and what each asks: F4 opens and closes; the
 /// arrows or the number pad's 8, 2, 4, 6 move; Enter or 5 selects;
 /// Backspace or 0 goes back.
-pub const KEYS: [(u8, Input); 13] = [
+pub const KEYS: [(u8, Input); 16] = [
     (VK_F4, Input::Toggle),
     (VK_UP, Input::Up),
     (VK_NUMPAD8, Input::Up),
@@ -39,6 +45,9 @@ pub const KEYS: [(u8, Input); 13] = [
     (VK_NUMPAD5, Input::Select),
     (VK_BACK, Input::Back),
     (VK_NUMPAD0, Input::Back),
+    (VK_TAB, Input::TabNext),
+    (VK_NUMPAD9, Input::TabNext),
+    (VK_NUMPAD7, Input::TabPrev),
 ];
 
 /// XInput pad buttons.
@@ -46,12 +55,14 @@ pub const PAD_UP: u16 = 0x0001;
 pub const PAD_DOWN: u16 = 0x0002;
 pub const PAD_LEFT: u16 = 0x0004;
 pub const PAD_RIGHT: u16 = 0x0008;
+pub const PAD_LB: u16 = 0x0100;
 pub const PAD_RB: u16 = 0x0200;
 pub const PAD_A: u16 = 0x1000;
 pub const PAD_B: u16 = 0x2000;
+pub const PAD_Y: u16 = 0x8000;
 
 /// The pad buttons the menu reads while open (and keeps from the title).
-pub const PAD_MENU: u16 = PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_A | PAD_B;
+pub const PAD_MENU: u16 = PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_LB | PAD_RB | PAD_A | PAD_B | PAD_Y;
 
 /// Held this long, a key starts repeating, then at this rate, and faster
 /// still once held a while.
@@ -63,10 +74,10 @@ const TOGGLE_GAP: Duration = Theme::CURRENT.toggle_gap;
 
 /// What is held: keyboard keys and pad buttons, as [`Input`]s.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Held(u8);
+pub struct Held(u16);
 
 impl Held {
-    fn bit(input: Input) -> u8 {
+    fn bit(input: Input) -> u16 {
         1 << match input {
             Input::Toggle => 0,
             Input::Up => 1,
@@ -76,6 +87,9 @@ impl Held {
             Input::Select => 5,
             Input::Back => 6,
             Input::Type(_) => 7,
+            Input::TabNext => 8,
+            Input::TabPrev => 9,
+            Input::LetterJump => 10,
         }
     }
 
@@ -90,16 +104,24 @@ impl Held {
 
     /// The inputs of the keys in `down` (virtual keys held).
     pub fn of_keys(down: impl IntoIterator<Item = u8>) -> Held {
-        down.into_iter().fold(Held::default(), |held, vk| {
-            match KEYS.iter().find(|(k, _)| *k == vk) {
-                Some(&(_, input)) => held.with(input),
-                None => held,
+        let keys: Vec<u8> = down.into_iter().collect();
+        let shift = keys.iter().any(|&k| matches!(k, VK_SHIFT | VK_LSHIFT | VK_RSHIFT));
+        let mut held = Held::default();
+        for vk in keys {
+            if vk == VK_TAB {
+                held = held.with(if shift { Input::TabPrev } else { Input::TabNext });
+                continue;
             }
-        })
+            if let Some(&(_, input)) = KEYS.iter().find(|(k, _)| *k == vk) {
+                held = held.with(input);
+            }
+        }
+        held
     }
 
     /// The inputs of pad `buttons`: RB with Left opens and closes; the
-    /// d-pad moves, A selects and B goes back.
+    /// d-pad moves, A selects, B goes back, LB is the previous tab, Y jumps
+    /// a letter. RB alone becomes TabNext on release, in [`Keys::release_rb`].
     pub fn of_pad(buttons: u16) -> Held {
         let mut held = Held::default();
         if buttons & PAD_RB != 0 && buttons & PAD_LEFT != 0 {
@@ -112,6 +134,8 @@ impl Held {
             (PAD_RIGHT, Input::Right),
             (PAD_A, Input::Select),
             (PAD_B, Input::Back),
+            (PAD_LB, Input::TabPrev),
+            (PAD_Y, Input::LetterJump),
         ] {
             if buttons & bit != 0 {
                 held = held.with(input);
@@ -125,7 +149,7 @@ impl Held {
     }
 }
 
-const ALL: [Input; 7] = [
+const ALL: [Input; 10] = [
     Input::Toggle,
     Input::Up,
     Input::Down,
@@ -133,6 +157,9 @@ const ALL: [Input; 7] = [
     Input::Right,
     Input::Select,
     Input::Back,
+    Input::TabNext,
+    Input::TabPrev,
+    Input::LetterJump,
 ];
 
 fn repeats(input: Input) -> bool {
@@ -144,8 +171,10 @@ fn repeats(input: Input) -> bool {
 pub struct Keys {
     held: Held,
     /// When each input went down and when it last fired.
-    since: [Option<(Instant, Instant)>; 7],
+    since: [Option<(Instant, Instant)>; 10],
     last_toggle: Option<Instant>,
+    rb_down: bool,
+    rb_saw_left: bool,
 }
 
 impl Keys {
@@ -192,6 +221,29 @@ impl Keys {
         self.held = held;
         out
     }
+
+    /// RB becomes the next tab on release, and only if Left was not pressed while RB was held
+    /// (otherwise RB+Left would flip a tab after closing, or on the way to closing).
+    pub fn release_rb(&mut self, buttons: u16) -> Option<Input> {
+        let rb = buttons & PAD_RB != 0;
+        let left = buttons & PAD_LEFT != 0;
+        if rb {
+            self.rb_down = true;
+            if left {
+                self.rb_saw_left = true;
+            }
+            return None;
+        }
+        if self.rb_down {
+            self.rb_down = false;
+            let saw = self.rb_saw_left;
+            self.rb_saw_left = false;
+            if !saw {
+                return Some(Input::TabNext);
+            }
+        }
+        None
+    }
 }
 
 /// Which keys the title must not see: all of the menu's while it is open,
@@ -211,7 +263,7 @@ impl Withheld {
             .filter(|(_, (vk, _))| down(*vk))
             .fold(0u16, |m, (i, _)| m | 1 << i);
         self.mask = if open {
-            (1u16 << KEYS.len()) - 1
+            if KEYS.len() >= 16 { u16::MAX } else { (1u16 << KEYS.len()) - 1 }
         } else {
             self.mask & held
         };
@@ -297,6 +349,21 @@ mod tests {
         assert!(p.has(Input::Toggle) && !p.has(Input::Left));
         let p = Held::of_pad(PAD_LEFT | PAD_A);
         assert!(p.has(Input::Left) && p.has(Input::Select));
+        assert!(Held::of_keys([VK_TAB]).has(Input::TabNext));
+        assert!(Held::of_keys([VK_TAB, VK_LSHIFT]).has(Input::TabPrev));
+        assert!(Held::of_keys([VK_NUMPAD7]).has(Input::TabPrev));
+        assert!(Held::of_pad(PAD_LB).has(Input::TabPrev));
+        assert!(Held::of_pad(PAD_Y).has(Input::LetterJump));
+        assert!(!Held::of_pad(PAD_RB).has(Input::TabNext), "RB fires on release");
+    }
+
+    #[test]
+    fn rb_becomes_the_next_tab_on_release_unless_left_was_held() {
+        let mut k = Keys::default();
+        assert!(k.release_rb(PAD_RB).is_none());
+        assert_eq!(k.release_rb(0), Some(Input::TabNext));
+        assert!(k.release_rb(PAD_RB | PAD_LEFT).is_none());
+        assert!(k.release_rb(0).is_none(), "RB+Left was a close, not a tab");
     }
 
     #[test]

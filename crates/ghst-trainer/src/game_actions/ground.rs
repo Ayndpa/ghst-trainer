@@ -136,7 +136,7 @@ impl Game {
     ///
     /// # Safety
     /// On the game's thread, from the deferred call.
-    unsafe fn terrain(&self, x: f32, y: f32) -> Option<f32> {
+    pub(super) unsafe fn terrain(&self, x: f32, y: f32) -> Option<f32> {
         let at = self.eng(Engine::HeightmapHeight).ok()?;
         // SAFETY: the game's function at a site checked by its bytes: two floats in, one out.
         let height = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(f32, f32) -> f32>(at)(x, y) };
@@ -147,7 +147,7 @@ impl Game {
     ///
     /// # Safety
     /// On the game's thread, from the deferred call.
-    unsafe fn ground_z(&self, from: [f32; 3]) -> Option<f32> {
+    pub(super) unsafe fn ground_z(&self, from: [f32; 3]) -> Option<f32> {
         let at = self.eng(Engine::GroundZ).ok()?;
         let pos = Float4([from[0], from[1], from[2], 0.0]);
         let mut z = 0.0f32;

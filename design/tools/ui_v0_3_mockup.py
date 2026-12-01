@@ -340,18 +340,16 @@ def section_bar(L, ox, oy, title, right, crumb=None):
     L.text(x, y + 24, title, label(), P["text"])
     L.text(ox + PW - 18 - tw(label(), right), y + 24, right, label(), P["text2"])
 
-def plate(L, ox, y, a=1.0, warn=False, pressed=False, inactive=False):
+def plate(L, ox, y, a=1.0, warn=False, pressed=False):
     col = P["sodium"] if warn else P["ecto"]
-    if inactive:
-        L.rrect(ox + 8, y + 2, 458, 36, 8, fill=A(P["white"], .06), outline=A(P["ecto"], .30), t=1); return
     L.rrect(ox + 8, y + 2, 458, 36, 8, fill=A(col, (.30 if pressed else .16) * a), outline=A(col, .5 * a), t=1)
     L.rrect(ox + 13, y + 10, 3.5 if not pressed else 5, 20, 1.75, fill=A(col, a))
 
-def row_base(L, ox, oy, i, label_txt, sel=False, echo=0.0, dis=False, pressed=False, query="", right_w=0, inactive=False):
+def row_base(L, ox, oy, i, label_txt, sel=False, echo=0.0, dis=False, pressed=False, query="", right_w=0):
     y = oy + Y_LIST + i * ROWH
     if echo > 0: plate(L, ox, y, echo)
-    if sel: plate(L, ox, y, 1.0, warn=dis, pressed=pressed, inactive=inactive)
-    col = P["dis"] if dis else (P["white"] if (sel and not inactive) else P["text"])
+    if sel: plate(L, ox, y, 1.0, warn=dis, pressed=pressed)
+    col = P["dis"] if dis else (P["white"] if sel else P["text"])
     maxw = 424 - right_w - 28
     t = trunc(body(), label_txt, maxw)
     x = ox + 28; base = y + 28
@@ -504,13 +502,14 @@ def hint_bar(L, ox, oy, kind, mode="list"):
     x = ox + 14
     def lab(t_):
         nonlocal x
-        L.text(x, cy + 6, t_, label(), P["text2"]); x += tw(label(), t_) + 14
+        L.text(x, cy + 6, t_, label(), P["text2"]); x += tw(label(), t_) + 12
     if kind == "kb":
         if mode == "list":
             x += keycap(L, x, cy, arrow="u") + 3; x += keycap(L, x, cy, arrow="d") + 6; lab("Move")
             x += keycap(L, x, cy, "Enter") + 6; lab("Select"); x += keycap(L, x, cy, "Bksp") + 6; lab("Back"); x += keycap(L, x, cy, "Tab") + 6; lab("Tabs")
-        elif mode == "typing":
-            x += keycap(L, x, cy, "A-Z") + 6; lab("Type"); x += keycap(L, x, cy, "Bksp") + 6; lab("Delete"); x += keycap(L, x, cy, "Enter") + 6; lab("Done")
+        elif mode == "search":
+            x += keycap(L, x, cy, "A-Z") + 6; lab("Type"); x += keycap(L, x, cy, arrow="u") + 3; x += keycap(L, x, cy, arrow="d") + 6; lab("Move")
+            x += keycap(L, x, cy, "Enter") + 6; lab("Select"); x += keycap(L, x, cy, "Bksp") + 6; lab("Erase")
         elif mode == "slider":
             x += keycap(L, x, cy, arrow="l") + 3; x += keycap(L, x, cy, arrow="r") + 6; lab("Adjust")
             x += keycap(L, x, cy, "Bksp") + 6; lab("Back"); x += keycap(L, x, cy, "Tab") + 6; lab("Tabs")
@@ -523,26 +522,23 @@ def hint_bar(L, ox, oy, kind, mode="list"):
             x += pill(L, x, cy, "LB") + 3; x += pill(L, x, cy, "RB") + 6; lab("Tabs")
 
 # ---- search field ----
-def search_field(L, ox, oy, query, state, count_hint="Search 412 models"):
-    """state: 'idle' | 'selected' | 'typing'."""
+def search_field(L, ox, oy, query, state, count_hint="Type to search 412 models"):
+    """The field is live on every searchable page (letters type at once, as in v0.3.0).
+    state: 'empty' | 'text' | 'typed' (a key was pressed in the last 600 ms: solid caret + glow ring)."""
     y = oy + Y_LIST
     fx, fy, fw, fh = ox + 8, y + 4, 458, 32
-    border = {"idle": P["stroke"], "selected": A(P["ecto"], .65), "typing": P["ecto"]}[state]
-    if state == "typing": L.rrect(fx - 2, fy - 2, fw + 4, fh + 4, 12, outline=A(P["ecto"], .22), t=3)
-    L.rrect(fx, fy, fw, fh, 10, fill=P["raised"], outline=border, t=(1.0 if state == "idle" else 2.0))
-    magnifier(L, fx + 20, fy + 15, P["ecto"] if state != "idle" else P["text2"])
+    if state == "typed": L.rrect(fx - 2, fy - 2, fw + 4, fh + 4, 12, outline=A(P["ecto"], .22), t=3)
+    L.rrect(fx, fy, fw, fh, 10, fill=P["raised"], outline=(P["ecto"] if state == "typed" else A(P["ecto"], .60)), t=(2.0 if state == "typed" else 1.5))
+    magnifier(L, fx + 20, fy + 15, P["ecto"])
     tx = fx + 40
     if query:
         L.text(tx, fy + 23, query, body(), P["white"])
-        if state == "typing":
-            cx = tx + tw(body(), query) + 1.5; L.rrect(cx, fy + 7, 2, 19, 1, fill=P["ecto"])
-        # clear (x) in a circle
+        cx = tx + tw(body(), query) + 1.5; L.rrect(cx, fy + 7, 2, 19, 1, fill=P["ecto"])
         cx = fx + fw - 22; L.circle(cx, fy + 16, 9, fill=A(P["white"], .14))
         L.line((cx - 3.5, fy + 12.5), (cx + 3.5, fy + 19.5), 1.8, P["text"]); L.line((cx + 3.5, fy + 12.5), (cx - 3.5, fy + 19.5), 1.8, P["text"])
     else:
-        ph = "Type to search" if state == "typing" else ("Press Enter to search" if state == "selected" else count_hint)
-        L.text(tx, fy + 23, ph, body(), P["ph"])
-        if state == "typing": L.rrect(tx - 6, fy + 7, 2, 19, 1, fill=P["ecto"])
+        L.text(tx + 4, fy + 23, count_hint, body(), P["ph"])
+        L.rrect(tx, fy + 7, 2, 19, 1, fill=P["ecto"])
 
 def empty_state(L, ox, oy, query):
     cx = ox + PW / 2; cy = oy + Y_LIST + 40 + 120
@@ -580,49 +576,49 @@ CHAR_POOL = ["Marina Deckhand", "Marathon Runner", "Farmer Market Seller", "Mars
              "Marine Veteran", "Hallmark Courier", "Smart Casual Tourist", "Tamarind Cart Cook", "Seamstress Marianne", "Summer Marcher",
              "Postmark Clerk", "Landmark Surveyor"]
 
-def character_screen(L, ox, oy, query="mar", state="selected_list", empty=False):
+def character_screen(L, ox, oy, query="mar", state="text", empty=False):
     panel_frame(L, ox, oy)
     tab_strip(L, ox, oy, 1)
     if empty:
         section_bar(L, ox, oy, "Character", "0 of 412")
-        search_field(L, ox, oy, query, "typing")
+        search_field(L, ox, oy, query, "typed")
         empty_state(L, ox, oy, query)
         footer(L, ox, oy, "help", "Ped models are swapped on your next spawn; your weapons and health carry over.")
-        hint_bar(L, ox, oy, "kb", "typing"); panel_edge(L, ox, oy); return
+        hint_bar(L, ox, oy, "kb", "search"); panel_edge(L, ox, oy); return
     res = [n for n in CHAR_POOL if query.lower() in n.lower()]
     section_bar(L, ox, oy, "Character", "%d of 412" % len(res))
-    search_field(L, ox, oy, query, "idle" if state == "selected_list" else state)
+    search_field(L, ox, oy, query, state)
     cur, selidx = 2, 1
     for i, nm in enumerate(res[:10]):
         sel = (i == selidx)
-        y = row_base(L, ox, oy, i + 1, nm, sel=sel, inactive=(state == "typing"), echo=(.30 if i == 0 else 0), query=query, right_w=(100 if i == cur else 0))
+        y = row_base(L, ox, oy, i + 1, nm, sel=sel, echo=(.30 if i == 0 else 0), query=query, right_w=(100 if i == cur else 0))
         if i == cur: r_check_chip(L, ox, y)
-        elif sel and state != "typing": r_run(L, ox, y)
+        elif sel: r_run(L, ox, y)
     scrollbar(L, ox, oy, len(res), 10, 0)
-    footer(L, ox, oy, "ok", "Ped model set to Marathon Runner.", progress=None) if state != "typing" else footer(L, ox, oy, "help", "Ped models are swapped on your next spawn; your weapons and health carry over.")
-    hint_bar(L, ox, oy, "kb", "typing" if state == "typing" else "list"); panel_edge(L, ox, oy)
+    if state == "typed": footer(L, ox, oy, "help", "Ped models are swapped on your next spawn; your weapons and health carry over.")
+    else: footer(L, ox, oy, "ok", "Ped model set to Marathon Runner.", progress=None)
+    hint_bar(L, ox, oy, "kb", "search"); panel_edge(L, ox, oy)
 
 def weapons_screen(L, ox, oy):
     panel_frame(L, ox, oy)
     tab_strip(L, ox, oy, 2)
-    section_bar(L, ox, oy, "Weapons", "1 / 63")
-    y = row_base(L, ox, oy, 0, "Give to", sel=True); r_segment(L, ox, y, ["On me", "On floor"], 1, sel=True)
-    y = row_base(L, ox, oy, 1, "Give loadout (F6)"); 
-    # group header (non-focusable)
-    gy = oy + Y_LIST + 2 * ROWH
-    L.text(ox + 20, gy + 26, "Handguns", label(), P["text2"]); L.rect(ox + 20 + tw(label(), "Handguns") + 10, gy + 20, 440 - tw(label(), "Handguns") - 40, 1, A(P["stroke"], .8))
+    section_bar(L, ox, oy, "Weapons", "63 weapons")
+    search_field(L, ox, oy, "", "empty", "Type to search 63 weapons")
+    y = row_base(L, ox, oy, 1, "Give to", sel=True); r_segment(L, ox, y, ["On me", "On floor"], 1, sel=True)
+    row_base(L, ox, oy, 2, "Give loadout (F6)")
+    def group(i, name):
+        gy = oy + Y_LIST + i * ROWH
+        L.text(ox + 20, gy + 26, name, label(), P["text2"]); L.rect(ox + 20 + tw(label(), name) + 10, gy + 20, 440 - tw(label(), name) - 40, 1, A(P["stroke"], .8))
+    group(3, "Handguns")
     for i, nm in enumerate(["Duke 1922", "Wortham W-14", "Kozlov KZ-59"]):
-        y = row_base(L, ox, oy, 3 + i, nm, right_w=(0 if i != 1 else 100))
+        y = row_base(L, ox, oy, 4 + i, nm, right_w=(0 if i != 1 else 100))
         if i == 1: r_check_chip(L, ox, y, "Carried")
-    gy = oy + Y_LIST + 6 * ROWH
-    L.text(ox + 20, gy + 26, "Shotguns", label(), P["text2"]); L.rect(ox + 20 + tw(label(), "Shotguns") + 10, gy + 20, 440 - tw(label(), "Shotguns") - 40, 1, A(P["stroke"], .8))
-    for i, nm in enumerate(["Fortune & Son Moreland 850", "Wortham W-10"]):
-        row_base(L, ox, oy, 7 + i, nm)
-    y = row_base(L, ox, oy, 9, "Sawn-off (not in this build)", dis=True); r_info(L, ox, y)
+    group(7, "Shotguns")
+    row_base(L, ox, oy, 8, "Fortune & Son Moreland 850"); row_base(L, ox, oy, 9, "Wortham W-10")
+    y = row_base(L, ox, oy, 10, "Sawn-off (not in this build)", dis=True); r_info(L, ox, y)
     scrollbar(L, ox, oy, 63, 11, 0)
     footer(L, ox, oy, "help", "On me gives weapons straight to you. On floor drops them as pickups at your feet.")
-    hint_bar(L, ox, oy, "kb", "list"); panel_edge(L, ox, oy)
-
+    hint_bar(L, ox, oy, "kb", "search"); panel_edge(L, ox, oy)
 
 # ---------------- state sheet ----------------
 def card(L, x, y, w_, h_):
@@ -671,15 +667,14 @@ def states_screen(L, ox, oy):
     y = R2(6, "Wanted level", sel=True, right_w=130); r_slider(L, C1, y, 2, 5, "2", sel=True, ticks=5); note(L, C1 - 12, y2(6) + 20, "slider selected")
     y = R2(7, "Wanted level", sel=True, right_w=130, pressed=True); r_slider(L, C1, y, 3, 5, "3", sel=True, active=True, ticks=5); note(L, C1 - 12, y2(7) + 20, "slider active")
     # ---- column 2: search, footers, hints ----
-    title(L, C2, y0 - 4, "Search field")
-    card(L, C2, y0, PW, 40 * 5 + 8)
-    def S(i, q, st, hint="Search 412 models"): search_field(L, C2, y0 + 4 - Y_LIST + i * 40, q, st, hint)
-    S(0, "", "idle"); note(L, C2 - 12, y0 + 24, "empty, not focused")
-    S(1, "", "selected"); note(L, C2 - 12, y0 + 64, "empty, row selected")
-    S(2, "", "typing"); note(L, C2 - 12, y0 + 104, "typing, empty")
-    S(3, "mar", "typing"); note(L, C2 - 12, y0 + 144, "typing, text")
-    S(4, "mar", "idle"); note(L, C2 - 12, y0 + 184, "filter kept, not focused")
-    yf = y0 + 40 * 5 + 8 + 36
+    title(L, C2, y0 - 4, "Search field (live on searchable pages)")
+    card(L, C2, y0, PW, 40 * 4 + 8)
+    def S(i, q, st): search_field(L, C2, y0 + 4 - Y_LIST + i * 40, q, st)
+    S(0, "", "empty"); note(L, C2 - 12, y0 + 24, "empty, placeholder")
+    S(1, "mar", "text"); note(L, C2 - 12, y0 + 64, "has text")
+    S(2, "mar", "typed"); note(L, C2 - 12, y0 + 104, "just typed (600 ms)")
+    S(3, "Marathon Runner Mar", "text"); note(L, C2 - 12, y0 + 144, "long text")
+    yf = y0 + 40 * 4 + 8 + 36
     title(L, C2, yf - 6, "Footer status line")
     kinds = [("help", "Hold Left or Right to step the value; it repeats faster the longer you hold.", None, 1, "help (idle)"),
              ("ok", "Ped model set to Marathon Runner.", None, 1, "success"),
@@ -695,7 +690,7 @@ def states_screen(L, ox, oy):
     yh = yf + 64 * 6 + 8 + 36
     title(L, C2, yh - 6, "Hint bar (follows the last device used)")
     card(L, C2, yh, PW, 36 * 4 + 8)
-    for i, (kd, md, nt) in enumerate([("kb", "list", "keyboard, list"), ("kb", "typing", "keyboard, typing"), ("pad", "list", "pad, list"), ("pad", "slider", "pad, slider")]):
+    for i, (kd, md, nt) in enumerate([("kb", "list", "keyboard, list"), ("kb", "search", "keyboard, searchable page"), ("pad", "list", "pad, list"), ("pad", "slider", "pad, slider")]):
         hint_bar(L, C2, yh + 4 - Y_HINT + i * 36, kd, md); note(L, C2 - 12, yh + 4 + i * 36 + 18, nt)
     # ---- column 3: tabs, icons, brand, palette ----
     title(L, C3, y0 - 4, "Tab strip")
@@ -736,8 +731,8 @@ if __name__ == "__main__":
     bg1 = make_bg("sunset", 7)
     compose(bg1, player_screen, ox, oy).save(os.path.join(out, "ui-v0.3-mockup.png"))
     bg2 = make_bg("night", 11)
-    compose(bg2, character_screen, ox, oy, query="mar", state="selected_list").save(os.path.join(out, "ui-v0.3-mockup-character.png"))
-    compose(bg2, character_screen, ox, oy, query="mar", empty=False, state="typing").save(os.path.join(out, "ui-v0.3-mockup-character-typing.png"))
+    compose(bg2, character_screen, ox, oy, query="mar", state="text").save(os.path.join(out, "ui-v0.3-mockup-character.png"))
+    compose(bg2, character_screen, ox, oy, query="mar", empty=False, state="typed").save(os.path.join(out, "ui-v0.3-mockup-character-typing.png"))
     compose(bg2, character_screen, ox, oy, query="xyzq", empty=True).save(os.path.join(out, "ui-v0.3-mockup-character-empty.png"))
     compose(bg1, weapons_screen, ox, oy).save(os.path.join(out, "ui-v0.3-mockup-weapons.png"))
     bg3 = make_bg("night", 3).filter(ImageFilter.GaussianBlur(10))

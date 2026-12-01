@@ -6,7 +6,7 @@
 
 use windows_sys::Win32::Graphics::Gdi::{
     ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateFontW, DEFAULT_CHARSET,
-    DEFAULT_PITCH, DeleteDC, DeleteObject, FIXED, FW_BOLD, FW_NORMAL, FW_SEMIBOLD,
+    DEFAULT_PITCH, DeleteDC, DeleteObject, FIXED, FW_BLACK, FW_BOLD, FW_NORMAL, FW_SEMIBOLD,
     GGO_GRAY8_BITMAP, GLYPHMETRICS, GetGlyphOutlineW, GetTextMetricsW, MAT2, OUT_TT_PRECIS,
     SelectObject, TEXTMETRICW,
 };
@@ -16,8 +16,8 @@ use crate::font::{Atlas, Face, FontSource, Glyph};
 /// GDI's error return.
 const GDI_ERROR: u32 = u32::MAX;
 
-/// The faces by name: Segoe Script for the banner, Segoe UI for the rows
-/// (both installed with Windows 10 and 11).
+/// The faces by name: Segoe UI Black for the wordmark, Segoe UI / Semibold for the rows
+/// (installed with Windows 10 and 11).
 pub struct Gdi;
 
 fn wide(s: &str) -> Vec<u16> {
@@ -26,12 +26,15 @@ fn wide(s: &str) -> Vec<u16> {
 
 impl FontSource for Gdi {
     fn atlas(&self, face: Face, px: u32) -> Atlas {
-        let (name, weight) = match face {
-            Face::Script => ("Segoe Script", FW_BOLD),
-            Face::Body => ("Segoe UI", FW_NORMAL),
-            Face::Bold => ("Segoe UI Semibold", FW_SEMIBOLD),
+        let tries = match face {
+            Face::Display => &[("Segoe UI Black", FW_BLACK), ("Segoe UI", FW_BOLD)][..],
+            Face::Body => &[("Segoe UI", FW_NORMAL)][..],
+            Face::Bold => &[("Segoe UI Semibold", FW_SEMIBOLD), ("Segoe UI", FW_BOLD)][..],
         };
-        made(name, weight as i32, px).unwrap_or_else(|| crate::font::Dots.atlas(face, px))
+        tries
+            .iter()
+            .find_map(|&(name, weight)| made(name, weight as i32, px))
+            .unwrap_or_else(|| crate::font::Dots.atlas(face, px))
     }
 }
 

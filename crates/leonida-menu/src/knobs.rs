@@ -9,7 +9,7 @@
 
 use std::sync::Mutex;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 /// An `f32` in an atomic.
 pub struct F32(AtomicU32);
@@ -139,3 +139,47 @@ pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// The menu's size against its 1080-line layout.
 pub static MENU_SCALE: F32 = F32::new(1.0);
+/// Panel backing opacity, 0.80 to 1.00 (the setting is 80-100%).
+pub static MENU_OPACITY: F32 = F32::new(0.90);
+/// 0 = Right (default), 1 = Left.
+pub static MENU_SIDE: AtomicU8 = AtomicU8::new(0);
+/// [`crate::theme::Motion`] as its index (0 Full, 1 Reduced, 2 Off).
+pub static MENU_MOTION: AtomicU8 = AtomicU8::new(0);
+/// The init stage has reached Ready.
+pub static GAME_READY: AtomicBool = AtomicBool::new(false);
+/// The player's current ped hash; 0 means Yourself (or not yet known).
+pub static CURRENT_PED: AtomicU64 = AtomicU64::new(0);
+/// A paint took longer than 6 ms this session: drop to Reduced motion.
+pub static PAINT_SLOW: AtomicBool = AtomicBool::new(false);
+
+pub fn menu_left() -> bool {
+    MENU_SIDE.load(Ordering::Relaxed) != 0
+}
+
+pub fn motion() -> crate::theme::Motion {
+    if PAINT_SLOW.load(Ordering::Relaxed) {
+        return crate::theme::Motion::Reduced;
+    }
+    crate::theme::Motion::from_index(MENU_MOTION.load(Ordering::Relaxed) as usize)
+}
+
+pub fn game_ready() -> bool {
+    GAME_READY.load(Ordering::Relaxed)
+}
+
+pub fn set_game_ready(on: bool) {
+    GAME_READY.store(on, Ordering::Relaxed);
+}
+
+pub fn current_ped() -> Option<u64> {
+    let h = CURRENT_PED.load(Ordering::Relaxed);
+    (h != 0).then_some(h)
+}
+
+pub fn set_current_ped(hash: Option<u64>) {
+    CURRENT_PED.store(hash.unwrap_or(0), Ordering::Relaxed);
+}
+
+pub fn yourself_chip() -> bool {
+    CURRENT_PED.load(Ordering::Relaxed) == 0
+}

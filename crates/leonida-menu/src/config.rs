@@ -32,7 +32,7 @@ pub const DEFAULT_LOADOUT: [u32; 5] = [0x6370_1876, 0x7708_0F3E, 0x5DD5_E66D, 0x
 /// F5's vehicle when none is set: one seen to spawn in the title (Mandy, run d179).
 pub const DEFAULT_VEHICLE: &str = "sanchez";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub keys: Bindings,
     /// A model name.
@@ -42,11 +42,21 @@ pub struct Config {
     pub ammo: u32,
     /// Weapons are dropped as pickups instead of put in the inventory.
     pub weapon_pickups: bool,
+    pub menu_side: u8,
+    pub panel_opacity: f32,
+    pub motion: u8,
+    /// Off by default: Skip mission / Skip checkpoint patch story scripts and can clash with other mods.
+    pub mission_patches: bool,
+    /// Optional 64-bit model hash for F10 companion (0: copy a nearby ped, or the player).
+    pub companion: u64,
+    /// Optional 64-bit model hash for F11 prop (0: copy a nearby prop).
+    pub prop: u64,
 }
+
 
 impl Default for Config {
     fn default() -> Config {
-        Config { keys: Bindings::default(), vehicle: DEFAULT_VEHICLE.into(), weapons: DEFAULT_LOADOUT.to_vec(), ammo: DEFAULT_AMMO, weapon_pickups: false }
+        Config { keys: Bindings::default(), vehicle: DEFAULT_VEHICLE.into(), weapons: DEFAULT_LOADOUT.to_vec(), ammo: DEFAULT_AMMO, weapon_pickups: false, menu_side: 0, panel_opacity: 0.90, motion: 0, mission_patches: false, companion: 0, prop: 0 }
     }
 }
 
@@ -119,6 +129,33 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Some(on) => config.weapon_pickups = on,
                 None => notes.push(format!("{at}: weapon_pickups {value:?} is not on or off")),
             },
+            ("trainer", "menu_side") => match value.to_ascii_lowercase().as_str() {
+                "right" => config.menu_side = 0,
+                "left" => config.menu_side = 1,
+                _ => notes.push(format!("{at}: menu_side {value:?} is not right or left")),
+            },
+            ("trainer", "panel_opacity") => match value.trim_end_matches('%').parse::<f32>() {
+                Ok(v) if (80.0..=100.0).contains(&v) => config.panel_opacity = v / 100.0,
+                _ => notes.push(format!("{at}: panel_opacity {value:?} is not 80-100")),
+            },
+            ("trainer", "motion") => match value.to_ascii_lowercase().as_str() {
+                "full" => config.motion = 0,
+                "reduced" => config.motion = 1,
+                "off" => config.motion = 2,
+                _ => notes.push(format!("{at}: motion {value:?} is not full, reduced or off")),
+            },
+            ("trainer", "mission_patches") => match parse_bool(value) {
+                Some(on) => config.mission_patches = on,
+                None => notes.push(format!("{at}: mission_patches {value:?} is not on or off")),
+            },
+            ("trainer", "companion") => match parse_model_hash(value) {
+                Some(h) => config.companion = h,
+                None => notes.push(format!("{at}: companion {value:?} is not a model hash or ped name")),
+            },
+            ("trainer", "prop") => match parse_model_hash(value) {
+                Some(h) => config.prop = h,
+                None => notes.push(format!("{at}: prop {value:?} is not a model hash")),
+            },
             _ => notes.push(format!("{at}: [{section}] {key} is not a setting")),
         }
     }
@@ -133,17 +170,45 @@ fn parse_bool(value: &str) -> Option<bool> {
     }
 }
 
+/// A 64-bit model hash (`0x...`) or a Character-page ped name.
+fn parse_model_hash(value: &str) -> Option<u64> {
+    let t = value.trim();
+    if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        return u64::from_str_radix(&hex.replace('_', ""), 16).ok();
+    }
+    if let Ok(n) = t.parse::<u64>() {
+        return Some(n);
+    }
+    crate::peds::PEDS.iter().find(|p| p.name.eq_ignore_ascii_case(t)).map(|p| p.hash)
+}
+
 static INI_PATH: OnceLock<PathBuf> = OnceLock::new();
 static WEAPON_PICKUPS: AtomicBool = AtomicBool::new(false);
+static MISSION_PATCHES: AtomicBool = AtomicBool::new(false);
 
 /// Remembers the ini path and the loaded pickup toggle (called once when the DLL starts).
 pub fn apply(config: &Config, path: PathBuf) {
     let _ = INI_PATH.set(path);
     WEAPON_PICKUPS.store(config.weapon_pickups, Ordering::Relaxed);
+    crate::knobs::MENU_SIDE.store(config.menu_side, Ordering::Relaxed);
+    crate::knobs::MENU_OPACITY.set(config.panel_opacity);
+    crate::knobs::MENU_MOTION.store(config.motion, Ordering::Relaxed);
+    MISSION_PATCHES.store(config.mission_patches, Ordering::Relaxed);
 }
 
 pub fn weapon_pickups() -> bool {
     WEAPON_PICKUPS.load(Ordering::Relaxed)
+}
+
+pub fn mission_patches() -> bool {
+    MISSION_PATCHES.load(Ordering::Relaxed)
+}
+
+/// Sets the mission-script-patch opt-in and writes it into `ghst-trainer.ini`.
+pub fn set_mission_patches(on: bool) -> Result<(), String> {
+    MISSION_PATCHES.store(on, Ordering::Relaxed);
+    let path = INI_PATH.get().ok_or("ghst-trainer.ini's path is not known yet")?;
+    write_key(path, "trainer", "mission_patches", if on { "yes" } else { "no" })
 }
 
 /// Sets the pickup toggle in memory and writes `weapon_pickups` into `ghst-trainer.ini` (creating or updating that line only).
@@ -151,6 +216,12 @@ pub fn set_weapon_pickups(on: bool) -> Result<(), String> {
     WEAPON_PICKUPS.store(on, Ordering::Relaxed);
     let path = INI_PATH.get().ok_or("ghst-trainer.ini's path is not known yet")?;
     write_key(path, "trainer", "weapon_pickups", if on { "yes" } else { "no" })
+}
+
+/// Writes a `[trainer]` key beside the DLL (no-op until [`apply`] has the path).
+pub fn write_setting(key: &str, value: &str) -> Result<(), String> {
+    let path = INI_PATH.get().ok_or("ghst-trainer.ini's path is not known yet")?;
+    write_key(path, "trainer", key, value)
 }
 
 /// Updates or appends `key = value` under `[section]` in `path`, leaving every other line as it was.

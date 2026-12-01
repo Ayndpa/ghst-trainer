@@ -76,9 +76,55 @@ pub enum Engine {
     /// called when that slot holds one of them.
     EntitySetPosition,
     VehicleSetPosition,
+    /// Global: the ped pool (from `PedFromEntityId`'s `mov rdx, [rip + X]`).
+    PedPool,
+    /// Global: the object pool (from its read site).
+    ObjectPool,
+    /// `void Vehicle_Delete(CVehicle*, u32 0)`.
+    VehicleDelete,
+    /// `void Ped_Delete(CPed*, u8 0)`.
+    PedDelete,
+    /// `bool Ped_CanBeDeleted(CPed*, u8 x6)`.
+    PedCanBeDeleted,
+    /// `bool Vehicle_NonrandomOccupant(u32 entity id)`.
+    VehicleNonrandomOccupant,
+    /// `void* Entity_ScriptOwner(CEntity*)`.
+    EntityScriptOwner,
+    /// `void PedParams_Init(params*, const u32* model_id, const float[16] matrix)`.
+    PedParamsInit,
+    /// `CPed* CreatePedFromParams(params*)`.
+    CreatePedFromParams,
+    /// `void CPed_PostScriptCreate(CPed*, int 0, bool 0)`.
+    PedPostCreate,
+    /// `void StreamingRef_Release(void* obj, void** ref)`.
+    StreamingRefRelease,
+    /// Global: default script owner id (from `PedPostCreate`'s `mov edx, [rip + X]`).
+    ScriptOwnerDefault,
+    /// `CObject* Object_CreateAt(u64 hash, const float4 matrix[4], u32 enabled, u32 owner)`.
+    ObjectCreateAt,
+    /// `Archetype* GetArchetypeFromHash(u64 hash, u32* id, u8)`.
+    GetArchetypeFromHash,
+    /// `u8 HasModelLoaded(u32 model_id)`.
+    HasModelLoaded,
+    /// Global: script thread table pointer (from its read site).
+    ScriptThreads,
+    /// Global: `u16` script thread count (from the same read site).
+    ScriptThreadCount,
+    /// Global: anim scene manager (from its read site).
+    AnimSceneManager,
+    /// Global: anim scene manager reader lock (from its read site).
+    AnimSceneManagerLock,
+    /// `u8 AnimScene_CanSkip(const SceneRef*)`.
+    AnimSceneCanSkip,
+    /// `void AnimScene_Skip(const SceneRef*)`.
+    AnimSceneSkip,
+    /// `void ReadLock_Enter(void** guard, Lock*)`.
+    ReadLockEnter,
+    /// `void ReadLock_Leave(Lock*)`.
+    ReadLockLeave,
 }
 
-pub const ENGINE: usize = Engine::VehicleSetPosition as usize + 1;
+pub const ENGINE: usize = Engine::ReadLockLeave as usize + 1;
 
 /// Where the hooked call is: 12 bytes before the cheat input function (`call +7; mov al, 1; add rsp, 28h; ret`).
 pub const HOOK_CALL_BEFORE_PAD_INPUT: usize = 12;
@@ -122,6 +168,77 @@ pub const ENTITY_POSITION: usize = 0x70;
 pub const POSITION_CELL: f32 = 32.0;
 pub const ENTITY_WORLD_SLOT: usize = 0xA4;
 pub const VT_SET_POSITION: usize = 0x178;
+
+/// Packed population type in an entity (`>> 18 & 0xF`); 1..=5 are ambient.
+pub const ENTITY_POPULATION: usize = 0xE8;
+/// An entity's drawable pointer (0 while it has none).
+pub const ENTITY_DRAWABLE: usize = 0x28;
+
+pub mod archetype {
+    pub const INVALID_MODEL_ID: u32 = 0x3F_FFFF;
+    pub const MODEL_TYPE: usize = 153;
+    pub const MODEL_TYPE_MASK: u8 = 7;
+    pub const TYPE_PED: u8 = 6;
+    pub const TYPE_VEHICLE: u8 = 5;
+}
+
+/// Ped creation params, as VIper fills them (`viper-layout` `ped_params`).
+pub mod ped_params {
+    pub const SIZE: usize = 0x400;
+    pub const KIND: usize = 0x00;
+    pub const KIND_VALUE: u16 = 1;
+    pub const SOURCE: usize = 0x04;
+    pub const SOURCE_VALUE: u32 = 7;
+    pub const ENTITY_TYPE: usize = 0x08;
+    pub const ENTITY_TYPE_VALUE: u16 = 6;
+    pub const FLAG_60: usize = 0x60;
+    pub const FLAG_64: usize = 0x64;
+    pub const FLAG_69: usize = 0x69;
+    pub const RELEASE_OBJ: usize = 0x110;
+    pub const RELEASE_OBJ_VT_SLOT: usize = 0x10;
+    pub const REF: usize = 0x130;
+}
+
+/// A running script thread and its program, as VIper reads them.
+pub mod script_thread {
+    pub const PROGRAM: usize = 624;
+    pub const STATICS: usize = 704;
+    pub const NAME_HASH: usize = 0x2B8;
+    pub const STATE: usize = 836;
+    pub const STATE_LIVE_MIN: u8 = 1;
+    pub const STATE_LIVE_MAX: u8 = 3;
+    pub const ID: usize = 840;
+    pub const PROGRAM_HASH: usize = 16;
+    pub const PROGRAM_CODE: usize = 232;
+    pub const PROGRAM_CODE_LEN: usize = 0xF8;
+    pub const PROGRAM_STATICS_SIZE: usize = 280;
+    pub const PROGRAM_IMPORT_COUNT: usize = 324;
+    pub const PROGRAM_IMPORTS: usize = 328;
+    pub const PROGRAM_IMPORT_STRIDE: usize = 24;
+}
+
+/// Animated-scene manager and scene fields, as VIper reads them.
+pub mod anim_scene {
+    pub const MGR_GROUP_COUNT: usize = 0x08;
+    pub const MGR_GROUPS: usize = 0x10;
+    pub const MGR_GROUP_SIZE: usize = 272;
+    pub const REF_ID: usize = 8;
+    pub const DEFINITION: usize = 0x08;
+    pub const NAME_HASH: usize = 0x5C;
+    pub const KIND: usize = 0x78;
+    pub const STATE: usize = 0x43C;
+    pub const TIME: usize = 0x460;
+    pub const DURATION: usize = 0x480;
+    pub const FLAGS_496: usize = 0x496;
+    pub const SKIPPABLE_BY_SCRIPT: u8 = 0x20;
+    pub const WAS_SKIPPED: u8 = 0x40;
+    pub const DEF_FLAGS: usize = 0x158;
+    pub const DEF_SKIPPABLE: u8 = 4;
+    pub const DEF_CUTSCENE: u8 = 0x40;
+    pub const STATE_STARTING: u32 = 6;
+    pub const STATE_PLAYING: u32 = 8;
+}
+
 /// An entity pool: storage, stride and capacity; `u32 flags[capacity]`, a slot live when `(live_mask & !flags[i]) == 0`.
 pub mod pool {
     pub const STORAGE: usize = 0x00;
@@ -339,6 +456,175 @@ pub const ENGINE_SITES: [EngineSite; ENGINE] = [
         "56 57 53 48 81 EC 90 00 00 00 8A 9C 24 D0 00 00 00 44 88 44 24 30 44 88",
         "56 57 53 48 81 EC 90 00 00 00 8A 9C 24 D0 00 00 00 44 88 44 24 30 44 88",
     ),
+
+    EngineSite {
+        site: Engine::PedPool,
+        viper: "PED_FROM_ID (PED_POOL)",
+        rva: 0x0082_65C0,
+        bytes: "48 8B 15 51 03 39 0A 89 C8 25 FF FF 01 00 0F AF 42 08 48 03 02 C3",
+        pattern: "48 8B 15 ?? ?? ?? ?? 89 C8 25 FF FF 01 00 0F AF 42 08 48 03 02 C3",
+        global: Some((3, 7)),
+    },
+    EngineSite {
+        site: Engine::ObjectPool,
+        viper: "OBJECT_POOL_READ",
+        rva: 0x01D3_2E49,
+        bytes: "48 8B 05 98 B4 E8 08",
+        pattern: "48 8B 05 ?? ?? ?? ??",
+        global: Some((3, 7)),
+    },
+    site(
+        Engine::VehicleDelete,
+        "VEHICLE_DELETE",
+        0x009E_A7E0,
+        "56 48 83 EC 20 48 89 CE 8B 89 9C 00 00 00 E8 4D BB 3C 04 48 85 C0 74 12",
+        "56 48 83 EC 20 48 89 CE 8B 89 9C 00 00 00 E8 ?? ?? ?? ?? 48 85 C0 74 12",
+    ),
+    site(
+        Engine::PedDelete,
+        "PED_DELETE",
+        0x0124_D700,
+        "56 48 83 EC 20 48 89 CE 48 85 C9 74 08 48 89 F1 E8 BB 87 25 01 48 85 F6",
+        "56 48 83 EC 20 48 89 CE 48 85 C9 74 08 48 89 F1 E8 ?? ?? ?? ?? 48 85 F6",
+    ),
+    site(
+        Engine::PedCanBeDeleted,
+        "PED_CAN_BE_DELETED",
+        0x004C_8910,
+        "48 83 EC 28 C5 F9 6E C2 44 8A 5C 24 50 8A 44 24 60 44 8A 54 24 58 48 8D",
+        "48 83 EC 28 C5 F9 6E C2 44 8A 5C 24 50 8A 44 24 60 44 8A 54 24 58 48 8D",
+    ),
+    site(
+        Engine::VehicleNonrandomOccupant,
+        "VEHICLE_NONRANDOM_OCCUPANT",
+        0x002F_AE00,
+        "41 56 56 57 55 53 48 83 EC 20 E8 71 89 BB 04 31 FF 48 85 C0 74 45 48 8B",
+        "41 56 56 57 55 53 48 83 EC 20 E8 ?? ?? ?? ?? 31 FF 48 85 C0 74 45 48 8B",
+    ),
+    site(
+        Engine::EntityScriptOwner,
+        "ENTITY_SCRIPT_OWNER",
+        0x00B8_2E60,
+        "48 83 EC 28 E8 37 91 2B 04 8B 15 CD 09 F6 09 48 89 C1 E8 B9 C5 30 04 48",
+        "48 83 EC 28 E8 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 48 89 C1 E8 ?? ?? ?? ?? 48",
+    ),
+    site(
+        Engine::PedParamsInit,
+        "PED_PARAMS_INIT",
+        0x009A_C2E0,
+        "56 57 48 83 EC 38 C5 F8 29 74 24 20 31 FF 48 89 CE 66 89 39 89 79 04 C6",
+        "56 57 48 83 EC 38 C5 F8 29 74 24 20 31 FF 48 89 CE 66 89 39 89 79 04 C6",
+    ),
+    site(
+        Engine::CreatePedFromParams,
+        "CREATE_PED_FROM_PARAMS",
+        0x03B6_A750,
+        "56 57 53 48 83 EC 30 80 79 08 22 48 89 CE 75 4A 83 7E 54 00 48 8D 7E 54",
+        "56 57 53 48 83 EC 30 80 79 08 22 48 89 CE 75 4A 83 7E 54 00 48 8D 7E 54",
+    ),
+    site(
+        Engine::PedPostCreate,
+        "PED_POST_CREATE",
+        0x0128_AC60,
+        "56 53 48 83 EC 58 44 89 C3 41 89 D0 8B 15 7E B1 8B 09 31 C0 45 31 C9 48",
+        "56 53 48 83 EC 58 44 89 C3 41 89 D0 8B 15 ?? ?? ?? ?? 31 C0 45 31 C9 48",
+    ),
+    site(
+        Engine::StreamingRefRelease,
+        "STREAMING_REF_RELEASE",
+        0x050C_B0E0,
+        "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 48 89 CF 48 8D 0D 56 42",
+        "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 48 89 CF 48 8D 0D ?? ??",
+    ),
+    EngineSite {
+        site: Engine::ScriptOwnerDefault,
+        viper: "SCRIPT_OWNER_DEFAULT (PED_POST_CREATE)",
+        rva: 0x0128_AC60,
+        bytes: "56 53 48 83 EC 58 44 89 C3 41 89 D0 8B 15 7E B1 8B 09 31 C0 45 31 C9 48",
+        pattern: "56 53 48 83 EC 58 44 89 C3 41 89 D0 8B 15 ?? ?? ?? ?? 31 C0 45 31 C9 48",
+        global: Some((14, 18)),
+    },
+    site(
+        Engine::ObjectCreateAt,
+        "OBJECT_CREATE_AT",
+        0x024E_6B90,
+        "41 56 56 57 53 48 81 EC D8 00 00 00 4C 8D 74 24 2C 44 89 C3 48 89 D7 45",
+        "41 56 56 57 53 48 81 EC D8 00 00 00 4C 8D 74 24 2C 44 89 C3 48 89 D7 45",
+    ),
+    site(
+        Engine::GetArchetypeFromHash,
+        "GET_ARCHETYPE_FROM_HASH",
+        0x000B_F810,
+        "56 57 55 53 48 85 C9 74 4B 44 8B 15 B4 64 61 07",
+        "56 57 55 53 48 85 C9 74 4B 44 8B 15 ?? ?? ?? ??",
+    ),
+    site(
+        Engine::HasModelLoaded,
+        "HAS_MODEL_LOADED",
+        0x04F1_6110,
+        "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 89 CD 81 E5 FF FF 3F 00",
+        "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 89 CD 81 E5 FF FF 3F 00",
+    ),
+    EngineSite {
+        site: Engine::ScriptThreads,
+        viper: "SCRIPT_THREADS_READ",
+        rva: 0x029D_5EBC,
+        bytes: "48 8B 0D 95 19 42 07 31 D2 4C 8B 04",
+        pattern: "48 8B 0D ?? ?? ?? ?? 31 D2 4C 8B 04",
+        global: Some((3, 7)),
+    },
+    EngineSite {
+        site: Engine::ScriptThreadCount,
+        viper: "SCRIPT_THREAD_COUNT_READ",
+        rva: 0x029D_5EB0,
+        bytes: "0F B7 05 A9 19 42 07 48 85 C0 74 27 48 8B 0D 95 19 42 07 31 D2 4C 8B 04",
+        pattern: "0F B7 05 ?? ?? ?? ?? 48 85 C0 74 27 48 8B 0D ?? ?? ?? ?? 31 D2 4C 8B 04",
+        global: Some((3, 7)),
+    },
+    EngineSite {
+        site: Engine::AnimSceneManager,
+        viper: "ANIM_SCENE_MANAGER_READ",
+        rva: 0x0315_6012,
+        bytes: "48 8B 0D AF 6A 89 07",
+        pattern: "48 8B 0D ?? ?? ?? ??",
+        global: Some((3, 7)),
+    },
+    EngineSite {
+        site: Engine::AnimSceneManagerLock,
+        viper: "ANIM_SCENE_MANAGER_LOCK_READ",
+        rva: 0x0315_6001,
+        bytes: "48 8D 15 10 D0 EA 04",
+        pattern: "48 8D 15 ?? ?? ?? ??",
+        global: Some((3, 7)),
+    },
+    site(
+        Engine::AnimSceneCanSkip,
+        "ANIM_SCENE_CAN_SKIP",
+        0x0316_0340,
+        "56 57 53 48 83 EC 30 83 79 08 00 74 5E 8B 51 08 48 8D 74 24 28 41 B0 01",
+        "56 57 53 48 83 EC 30 83 79 08 00 74 5E 8B 51 08 48 8D 74 24 28 41 B0 01",
+    ),
+    site(
+        Engine::AnimSceneSkip,
+        "ANIM_SCENE_SKIP",
+        0x0316_02A0,
+        "56 57 48 83 EC 28 83 79 08 00 0F 84 86 00 00 00 8B 51 08 48 8D 74 24 20",
+        "56 57 48 83 EC 28 83 79 08 00 0F 84 86 00 00 00 8B 51 08 48 8D 74 24 20",
+    ),
+    site(
+        Engine::ReadLockEnter,
+        "READ_LOCK_ENTER",
+        0x0034_7FD0,
+        "41 57 41 56 41 55 41 54 56 57 53 48 83 EC 30 48 89 11 48 89 D7 48 89 CE",
+        "41 57 41 56 41 55 41 54 56 57 53 48 83 EC 30 48 89 11 48 89 D7 48 89 CE",
+    ),
+    site(
+        Engine::ReadLockLeave,
+        "READ_LOCK_LEAVE",
+        0x002C_59F0,
+        "41 57 41 56 56 57 55 53 48 83 EC 28 48 8B 79 18 65 48 8B 04 25 58 00 00",
+        "41 57 41 56 56 57 55 53 48 83 EC 28 48 8B 79 18 65 48 8B 04 25 58 00 00",
+    ),
 ];
 
 /// How a site was taken.
@@ -351,11 +637,17 @@ pub enum How {
 }
 
 /// What was found: each site's offset in the image (a global's own offset for a global).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineSites {
     found: [Option<(usize, How)>; ENGINE],
     /// One line for each site, for the log: where it was taken, or exactly why not.
     pub lines: Vec<String>,
+}
+
+impl Default for EngineSites {
+    fn default() -> EngineSites {
+        EngineSites { found: [None; ENGINE], lines: Vec::new() }
+    }
 }
 
 impl EngineSites {
@@ -506,6 +798,10 @@ mod tests {
         assert_eq!(found.get(Engine::ItemDefRegistry), Some(0x0ABB_75A0));
         assert_eq!(found.get(Engine::WaypointMgr), Some(0x074F_C268));
         assert_eq!(found.get(Engine::LocalPlayerPed), Some(0x0AB5_6E38));
+        assert_eq!(found.get(Engine::ScriptThreadCount), Some(0x09DF_7860));
+        assert_eq!(found.get(Engine::ScriptThreads), Some(0x09DF_7858));
+        assert_eq!(found.get(Engine::ScriptOwnerDefault), Some(0x0AB4_5DF0));
+        assert_eq!(found.get(Engine::AnimSceneManager), Some(0x0A9E_CAC8));
         // VIper's TIME_WARP_BLOCKED, from TIME_SCALE_SET's own bytes.
         let s = &ENGINE_SITES[Engine::TimeScaleSet as usize];
         let b = bytes(s.bytes);

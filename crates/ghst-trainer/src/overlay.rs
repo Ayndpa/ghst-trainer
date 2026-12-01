@@ -9,12 +9,26 @@ use leonida_menu::paint::Layers;
 /// as premultiplied BGRA rows (what `UpdateLayeredWindow` takes).
 pub fn compose(layers: &Layers) -> Vec<u8> {
     let (w, h) = (layers.width as usize, layers.height as usize);
-    let band = layers.band_top() as usize..(layers.band_top() + layers.row_height) as usize;
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
-        let half = usize::from(layers.rows > 0 && band.contains(&y));
-        let row = &layers.pixels[(y * 2 * w + half * w) * 4..][..w * 4];
-        for p in row.as_chunks::<4>().0 {
+        let t = layers.weight(y);
+        let base = (y * 2 * w) * 4;
+        for x in 0..w {
+            let a = &layers.pixels[base + x * 4..base + x * 4 + 4];
+            let b = &layers.pixels[base + w * 4 + x * 4..base + w * 4 + x * 4 + 4];
+            let p = if t <= 0.0 {
+                [a[0], a[1], a[2], a[3]]
+            } else if t >= 1.0 {
+                [b[0], b[1], b[2], b[3]]
+            } else {
+                let u = 1.0 - t;
+                [
+                    (a[0] as f32 * u + b[0] as f32 * t).round() as u8,
+                    (a[1] as f32 * u + b[1] as f32 * t).round() as u8,
+                    (a[2] as f32 * u + b[2] as f32 * t).round() as u8,
+                    (a[3] as f32 * u + b[3] as f32 * t).round() as u8,
+                ]
+            };
             out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
         }
     }
@@ -22,9 +36,14 @@ pub fn compose(layers: &Layers) -> Vec<u8> {
 }
 
 /// Where the window goes for a menu `width` wide over a picture whose top left is at (`x`, `y`) on the screen
-/// and `client_width` wide: at its top right, never left of it.
-pub fn place(x: i32, y: i32, client_width: i32, width: u32) -> (i32, i32) {
-    (x + (client_width - width as i32).max(0), y)
+/// and `client_width` wide: inset by `margin`, on the right (default) or the left, never outside the picture.
+pub fn place(x: i32, y: i32, client_width: i32, width: u32, margin: i32, left: bool) -> (i32, i32) {
+    let y = y + margin;
+    if left {
+        (x + margin, y)
+    } else {
+        (x + (client_width - width as i32 - margin).max(0), y)
+    }
 }
 
 #[cfg(windows)]
@@ -144,7 +163,7 @@ mod imp {
     }
 
     /// Shows `bgra` (`width` x `height`) at `at`; whether it could.
-    fn show(hwnd: HWND, bgra: &[u8], width: u32, height: u32, at: (i32, i32)) -> bool {
+    fn show(hwnd: HWND, bgra: &[u8], width: u32, height: u32, at: (i32, i32), alpha: u8) -> bool {
         // SAFETY: a memory DC with a DIB of ours the size of the picture, freed below; the window is ours.
         unsafe {
             let dc = CreateCompatibleDC(std::ptr::null_mut());
@@ -173,7 +192,7 @@ mod imp {
             let blend = BLENDFUNCTION {
                 BlendOp: AC_SRC_OVER as u8,
                 BlendFlags: 0,
-                SourceConstantAlpha: 255,
+                SourceConstantAlpha: alpha,
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
             let to = POINT { x: at.0, y: at.1 };
@@ -225,10 +244,12 @@ mod imp {
             let frame = picture.and_then(|(_, _, _, h)| leonida_menu::frame(h as u32));
             match (picture, frame) {
                 (Some((x, y, w, _)), Some(frame)) => {
-                    let at = super::place(x, y, w, frame.layers.width);
+                    let margin = (leonida_menu::theme::Theme::CURRENT.margin * frame.layers.scale).round() as i32;
+                    let at = super::place(x, y, w, frame.layers.width, margin, leonida_menu::knobs::menu_left());
+                    let at = (at.0 + frame.layers.slide, at.1);
                     if shown.is_none_or(|s| s != (frame.version, at)) {
                         let l = &frame.layers;
-                        if show(hwnd, &super::compose(l), l.width, l.height, at) {
+                        if show(hwnd, &super::compose(l), l.width, l.height, at, l.alpha) {
                             if shown.is_none() {
                                 // SAFETY: our window.
                                 unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
@@ -289,8 +310,9 @@ mod tests {
 
     #[test]
     fn the_menu_sits_at_the_top_right() {
-        assert_eq!(place(100, 50, 1920, 600), (1420, 50));
-        assert_eq!(place(0, 0, 400, 600), (0, 0), "wider than the picture: at its left");
+        assert_eq!(place(100, 50, 1920, 600, 40, false), (1380, 90));
+        assert_eq!(place(100, 50, 1920, 600, 40, true), (140, 90));
+        assert_eq!(place(0, 0, 400, 600, 40, false), (0, 40), "wider than the picture: at the left, still inset on y");
     }
 
     /// A real menu painted with the dot font composes to a picture of its size.

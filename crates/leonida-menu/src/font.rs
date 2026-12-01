@@ -6,11 +6,11 @@
 /// The faces the menu uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
-    /// The banner's title: a large script face.
-    Script,
-    /// Row text.
+    /// The wordmark: a heavy sans (Segoe UI Black on Windows).
+    Display,
+    /// Row text and the search field.
     Body,
-    /// The caption bar: a heavier body face.
+    /// Section bar, chips, hints (semibold).
     Bold,
 }
 
@@ -46,10 +46,23 @@ impl Atlas {
 
     /// How wide `text` is.
     pub fn measure(&self, text: &str) -> i32 {
-        text.chars()
-            .filter_map(|c| self.glyph(c))
-            .map(|g| g.advance)
-            .sum()
+        self.measure_tracking(text, 0)
+    }
+
+    /// How wide `text` is with `tracking` extra pixels between glyphs.
+    pub fn measure_tracking(&self, text: &str, tracking: i32) -> i32 {
+        let mut n = 0i32;
+        let mut w = 0i32;
+        for c in text.chars() {
+            if let Some(g) = self.glyph(c) {
+                if n > 0 {
+                    w += tracking;
+                }
+                w += g.advance;
+                n += 1;
+            }
+        }
+        w
     }
 
     /// The height of a line: ascent and descent.
@@ -65,8 +78,7 @@ pub trait FontSource {
     fn atlas(&self, face: Face, px: u32) -> Atlas;
 }
 
-/// The built-in dot font, scaled to whole dots; the script face is the bold
-/// one, larger.
+/// The built-in dot font, scaled to whole dots; Display and Bold are the heavier face.
 pub struct Dots;
 
 impl FontSource for Dots {
