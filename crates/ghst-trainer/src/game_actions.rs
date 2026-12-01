@@ -19,8 +19,12 @@
 //!
 //! What is found and done goes to `ghst-trainer.log` beside the DLL.
 //!
+//! Modified 2026-11-30 for GHST Trainer 0.2.1: the game's image is told apart by its cheat input function, not by the
+//! DLL flag VIctory sets on it ([`offer_image`]); a [`watchdog`] looks for it among the loaded modules and runs a failed
+//! scan again; the rows say how far start-up got ([`crate::init`]).
+//!
 //! Modified 2026-11-30 for GHST Trainer: VIper's rows ([`viper`]) and weather types; under the loader lock only the
-//! hooked call is found and redirected, the rest is looked for on a thread of ours ([`install`]); the nine vehicle
+//! hooked call is found and redirected, the rest is looked for on a thread of ours ([`scan`]); the nine vehicle
 //! cheats' rows gave way to the model list and F5.
 //!
 //! Modified 2026-11-30 for leonida-trainer: on by default; the ped-position write experiment
@@ -32,8 +36,8 @@
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use leonida_menu::model::Value;
 use leonida_menu::tree::{MODEL_PREFIX, TIMES, WEATHERS};
@@ -42,6 +46,7 @@ use leonida_sites::natives::{self, Natives};
 use leonida_sites::pe::ImageInfo;
 use leonida_sites::sites::{self as places, Site, Sites};
 
+use crate::init::{Init, Next, Stage};
 use crate::log::line as log;
 use crate::mem;
 
@@ -118,8 +123,14 @@ static WORK_THREAD: AtomicU64 = AtomicU64::new(0);
 static BROKEN: AtomicBool = AtomicBool::new(false);
 /// The title's cheat input function: the hook calls it first, whatever else happens.
 static CHEATS_UPDATE: AtomicUsize = AtomicUsize::new(0);
-/// Why the game actions are off in this run, once that is known.
-static OFF: OnceLock<String> = OnceLock::new();
+/// How far the game actions got ([`crate::init`]); what the rows say until they are ready.
+static INIT: LazyLock<Mutex<Init>> = LazyLock::new(|| Mutex::new(Init::default()));
+/// When the DLL attached: the clock of [`INIT`].
+static ATTACHED: LazyLock<Instant> = LazyLock::new(Instant::now);
+/// One look at an image at a time: the notification (under the loader lock) only tries it, the watchdog waits.
+static INSTALLING: Mutex<()> = Mutex::new(());
+/// The game's image once hooked: a failed scan is run again on it.
+static IMAGE: OnceLock<(usize, ImageInfo)> = OnceLock::new();
 /// The wanted level last seen (-1: not yet), and whether the menu wants it read again.
 static WANTED: AtomicI32 = AtomicI32::new(-1);
 static SAMPLE: AtomicBool = AtomicBool::new(false);
@@ -926,11 +937,19 @@ pub fn teleports_ready() -> Result<(), String> {
 
 /// The game actions when they run: the title's code found and its update hooked.
 fn running() -> Result<&'static Game, String> {
-    match (GAME.get(), OFF.get()) {
-        (_, Some(why)) => Err(format!("Not available: {why} (see ghst-trainer.log).")),
-        (Some(game), None) => Ok(game),
-        (None, None) => Err("Not yet: the title has not been mapped (still starting).".into()),
+    if let Some(game) = GAME.get() {
+        return Ok(game);
     }
+    Err(init().reason(since_attach()).unwrap_or_else(|| "Not yet: the game's code is being set up.".into()))
+}
+
+fn init() -> MutexGuard<'static, Init> {
+    INIT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Milliseconds since the DLL attached.
+fn since_attach() -> u64 {
+    u64::try_from(ATTACHED.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Whether `id` is a menu item the game actions answer for.
@@ -1158,12 +1177,14 @@ pub fn switched_off() -> bool {
 
 /// Records why the game actions are off in this run; the menu gives it on every item they own.
 pub fn set_off(why: &str) {
-    log(&format!("game actions off: {why}"));
-    let _ = OFF.set(why.to_owned());
+    log(&format!("init: game actions off: {why}"));
+    init().off(why);
 }
 
-/// Lends the menu the game actions (until [`install`] ran they answer with why not).
+/// Lends the menu the game actions (until they are ready they answer with why not) and starts the clock of
+/// [`crate::init`].
 pub fn provide() {
+    LazyLock::force(&ATTACHED);
     leonida_menu::knobs::provide_game(leonida_menu::knobs::GameHook { available, value, apply });
 }
 
@@ -1191,48 +1212,159 @@ unsafe fn hook_sites(base: usize, info: &ImageInfo) -> Option<(usize, usize)> {
     Some((found.get(Site::HookCall)?, found.get(Site::CheatsUpdate)?))
 }
 
-/// From the DLL-load notification, under the loader lock, before any of the title runs: the least that must happen
-/// then. The title's call of its cheat input function is sent through [`frame_hook`] (which calls that function first,
-/// whatever else happens); everything else (the full pattern scan, the natives, VIper's engine sites) is done on a
-/// thread of ours ([`look`]) once the loader lets go, so no other module waits on it. Until that is done the hook only
-/// calls through.
+/// Looks at an image VIctory mapped (`victory-image-*.dll`) for the game's cheat input function and, if it is there,
+/// redirects the game's call of it through [`frame_hook`] (which calls that function first, whatever else happens).
+/// Everything else (the full pattern scan, the natives, VIper's engine sites) is done on a thread of ours ([`scan`]).
+///
+/// From the DLL-load notification (`under_loader_lock`: before any title code runs, and only if no other look is
+/// under way) or from the [`watchdog`] (the game may have been mapped before the trainer was loaded, or the
+/// notification missed it: the hook then goes in while the game runs). VIctory sets `IMAGE_FILE_DLL` on its copy of
+/// the game's executable as on the title's own DLLs (`victory-loader/src/prepare.rs`), so which image is the game is
+/// told by the cheat input function in it, not by that flag.
 ///
 /// # Safety
-/// `base` is the title's executable `info` describes, mapped, and none of its code runs yet.
+/// `base` is a mapped image of VIctory's that stays mapped.
 #[cfg(windows)]
-pub unsafe fn install(base: usize, info: &ImageInfo) {
-    // SAFETY: forwarded from this function's contract.
-    let Some((call, update)) = (unsafe { hook_sites(base, info) }) else {
-        set_off("the title's cheat update was not found (another build of the title?)");
+pub unsafe fn offer_image(base: usize, name: &str, under_loader_lock: bool) {
+    let _one = if under_loader_lock {
+        match INSTALLING.try_lock() {
+            Ok(one) => one,
+            Err(_) => {
+                log(&format!("init: {name} mapped while another image is looked at; the watchdog looks at it"));
+                return;
+            }
+        }
+    } else {
+        INSTALLING.lock().unwrap_or_else(|e| e.into_inner())
+    };
+    {
+        let state = init();
+        if state.stage != Stage::Waiting || state.not_the_game.iter().any(|n| n == name) {
+            return;
+        }
+    }
+    let Some(info) = mem::read_vec(base, leonida_sites::pe::HEADERS_LEN).as_deref().and_then(ImageInfo::parse) else {
+        log(&format!("init: {name} at {base:#x}: its headers do not read"));
+        return;
+    };
+    let when = if under_loader_lock { "from the DLL-load notification" } else { "found by the watchdog" };
+    log(&format!(
+        "init: {name} at {base:#x} ({when}): {:#x} bytes, executable stamp {:#010x}, IMAGE_FILE_DLL {}",
+        info.size_of_image, info.timestamp, info.is_dll
+    ));
+    // SAFETY: forwarded from this function's contract; its headers just read.
+    let Some((call, update)) = (unsafe { hook_sites(base, &info) }) else {
+        log(&format!(
+            "init: {name}: no cheat input function in it (one of the title's DLLs, or another build of the game); still waiting"
+        ));
+        init().not_the_game(name);
         return;
     };
     // Before the call is rewritten: the hook calls the title's function from its first run on.
     CHEATS_UPDATE.store(base + update, Ordering::Release);
-    // SAFETY: forwarded from this function's contract; the hook is a function of this DLL, which stays loaded.
+    // SAFETY: the game's mapped code, found above; the hook is a function of this DLL, which stays loaded.
     if let Err(why) = unsafe { crate::hook::redirect_call(base + call, frame_hook as extern "win64" fn() as usize) } {
-        set_off(&format!("the title's cheat update could not be hooked: {why}"));
+        set_off(&format!("the game's cheat update could not be hooked: {why}"));
         return;
     }
-    log("game actions: the title's cheat update now goes through the trainer; looking at the rest on a thread of ours");
-    let info = info.clone();
-    // SAFETY (of the thread's work): the image stays mapped for the life of the process; its code is only read.
-    let spawned = std::thread::Builder::new()
-        .name("ghst-trainer-scan".into())
-        .spawn(move || {
-            if catch_unwind(AssertUnwindSafe(|| unsafe { look(base, &info) })).is_err() {
-                set_off("looking at the title failed (a panic; see above)");
-            }
-        });
+    init().hooked();
+    let _ = IMAGE.set((base, info.clone()));
+    let late = if under_loader_lock { "before any of its code ran" } else { "while it runs" };
+    log(&format!(
+        "init: chose {name} as the game's image: it holds the cheat input function ({name}+{update:#x}); hooked its call at +{call:#x} ({late}); scanning on a thread of ours"
+    ));
+    let spawned = std::thread::Builder::new().name("ghst-trainer-scan".into()).spawn(move || {
+        // SAFETY: the image stays mapped for the life of the process; its code is only read.
+        unsafe { scan(base, &info) }
+    });
     if spawned.is_err() {
-        set_off("the thread that looks at the title could not be started");
+        // The watchdog runs the scan instead.
+        init().scan_failed("the scan thread could not be started");
     }
 }
 
-/// Finds the rest of what the game actions need and starts them (off the loader lock).
+/// One scan of the game's code ([`look`]), its outcome kept in [`INIT`] (retried by the [`watchdog`] if it failed).
+///
+/// # Safety
+/// As [`look`].
+unsafe fn scan(base: usize, info: &ImageInfo) {
+    if !init().scan_starts(since_attach()) {
+        return;
+    }
+    let n = init().scans;
+    log(&format!("init: scan {n} started"));
+    // SAFETY: forwarded from this function's contract.
+    match catch_unwind(AssertUnwindSafe(|| unsafe { look(base, info) })) {
+        Ok(Ok(())) => {
+            init().ready();
+            log("init: ready: the game rows work now");
+        }
+        Ok(Err(why)) => {
+            log(&format!("init: scan {n} failed: {why}"));
+            init().scan_failed(&why);
+        }
+        Err(_) => set_off("looking at the game's code failed (a panic; see above)"),
+    }
+}
+
+/// The thread that makes sure the game actions get going: at once and then every [`crate::init::LOOK_EVERY_MS`] it
+/// looks through the process's modules for VIctory's images (the game may have been mapped before the trainer, or
+/// the notification missed it), runs a failed scan again, logs while it waits, and stops once ready or off.
+#[cfg(windows)]
+pub fn watchdog() {
+    let spawned = std::thread::Builder::new().name("ghst-trainer-init".into()).spawn(|| {
+        let mut said = 0u64;
+        loop {
+            let now = since_attach();
+            let next = init().next(now);
+            match next {
+                Next::Stop => break,
+                Next::LookForImage => {
+                    init().looked(now);
+                    for (base, name) in crate::hook::loaded_modules() {
+                        if crate::hook::is_title_image(&name) {
+                            // SAFETY: a module the loader has mapped; VIctory never unloads its images.
+                            unsafe { offer_image(base, &name, false) };
+                        }
+                    }
+                }
+                Next::Scan => {
+                    if let Some((base, info)) = IMAGE.get() {
+                        // SAFETY: the game's image, mapped for the life of the process.
+                        unsafe { scan(*base, info) };
+                    }
+                }
+                Next::Nothing => {}
+            }
+            if now / 30_000 > said {
+                said = now / 30_000;
+                let why = init().reason(now);
+                if let Some(why) = why {
+                    log(&format!("init: still not ready after {} s: {why}", now / 1000));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let state = init().stage.clone();
+        log(&format!("init: watchdog done after {} ms: {state:?}", since_attach()));
+        if state == Stage::Ready {
+            std::thread::sleep(Duration::from_secs(15));
+            match FRAMES.load(Ordering::Relaxed) {
+                0 => log("init: the hook is in, but the game has not called its cheat update in 15 s (still loading?)"),
+                n => log(&format!("init: the game's update went through the hook {n} times")),
+            }
+        }
+    });
+    if spawned.is_err() {
+        log("init: the watchdog thread could not be started (only the DLL-load notification is left)");
+    }
+}
+
+/// Finds the rest of what the game actions need and starts them (off the loader lock), or says what was missing.
 ///
 /// # Safety
 /// `base` is the title's mapped executable `info` describes; its code is not written meanwhile.
-unsafe fn look(base: usize, info: &ImageInfo) {
+unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
     let started = std::time::Instant::now();
     // SAFETY: forwarded from this function's contract.
     let sites = unsafe { places::find(base, info, None) };
@@ -1241,8 +1373,7 @@ unsafe fn look(base: usize, info: &ImageInfo) {
         log(&format!("game actions: not found: {line}"));
     }
     let Some(defer) = sites.get(Site::Defer) else {
-        set_off("the title's deferred call was not found (another build of the title?)");
-        return;
+        return Err("pattern Defer (the game's deferred call) not found (another build of the game?)".into());
     };
     // SAFETY: forwarded from this function's contract.
     let engine = unsafe { engine_sites::find(base, info) };
@@ -1290,7 +1421,7 @@ unsafe fn look(base: usize, info: &ImageInfo) {
         Ordering::Relaxed,
     );
     if GAME.set(game).is_err() {
-        return;
+        return Ok(());
     }
     log(&format!("game actions: on (looking took {} ms)", started.elapsed().as_millis()));
     if let Ok(text) = std::env::var("VICTORY_TRAINER_RUN") {
@@ -1299,6 +1430,7 @@ unsafe fn look(base: usize, info: &ImageInfo) {
             Err(why) => log(&format!("VICTORY_TRAINER_RUN not used: {why}")),
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1338,6 +1470,10 @@ mod spawn_tests {
         assert_eq!(murmur3_x64_128_low(b"0123456789abcdefXYZ"), 0x99d3_7502_6c4a_901d);
         assert_eq!(model_key("The quick brown fox jumps over the lazy dog"), 0xbce4_e9fe_e2ad_86b3);
         assert_eq!(model_key("SANCHEZ"), model_key("sanchez"));
+        // Keys of NativeDB's vehicles.tsv (mm3_lo64), among them models whose shown name was replaced.
+        assert_eq!(model_key("airbus"), 0xEEBA_E6AD_3830_E800);
+        assert_eq!(model_key("swamp"), 0x1064_EA86_4C37_F874);
+        assert_eq!(model_key("bus2"), 0x684A_6B97_B6B0_AC27);
     }
 
     #[test]

@@ -61,7 +61,7 @@ VIper's layout: **Spawn vehicle**, **Player**, **Vehicle**, **Weapons**, **World
 
 | Page | Rows |
 |---|---|
-| Spawn vehicle | All 340 vehicle models by the names the game shows (plus any in `ghst-trainer-vehicles.txt`) |
+| Spawn vehicle | All 325 vehicle models by the names the game shows (plus any in `ghst-trainer-vehicles.txt`) |
 | Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, Bulletproof, Fireproof, Explosion-proof, No fall damage, No ragdoll, Wanted level, Clear wanted level, Never wanted; Character, Relationship status, Criminal status (dimmed) |
 | Vehicle | Repair & clean, Boost, Invincible vehicle, Engine, More power; Flip upright (dimmed) |
 | Weapons | Give loadout (F6), then 57 weapons by group |
@@ -91,6 +91,11 @@ sites and of VIper's engine sites were found (and for each one missing, why), wh
 VIper row as on or DIMMED with the reason, and every action you asked for. If something stays dimmed, look here
 first.
 
+Start-up lines begin with `init:`: each image VIctory maps (`victory-image-*.dll`), which one was chosen as the game
+and why (it holds the game's cheat input function), when the hook went in, each scan and its result, and a line every
+30 s while the game rows are not ready yet. Until they are, every game row says why (still waiting for the game,
+looking for its code, or "scan failed: ..." with what was missing).
+
 ## Settings (environment variables, all optional)
 
 | Variable | Effect |
@@ -104,9 +109,13 @@ first.
 
 - **The game's code:** one call (the game's own cheat-input function, once a frame) goes through the trainer,
   which calls that function first, whatever else happens. That is all that is written to the game's code.
-- **Loading:** the trainer watches DLL loads (`LdrRegisterDllNotification`) for VIctory's mapping of the game.
-  Under the loader lock it only redirects that one call (no scan at all in VIper's build; one pattern otherwise);
-  every other scan runs on its own thread afterwards, so no other mod or DLL waits on it.
+- **Loading:** the trainer watches DLL loads (`LdrRegisterDllNotification`) for VIctory's images. VIctory maps the
+  game's executable and the game's own DLLs all as `victory-image-<hash>.dll` with the DLL flag set, so the game is
+  told apart by its cheat input function being in it. Under the loader lock only that one call is found and
+  redirected (no scan at all in VIper's build; one pattern otherwise); every other scan runs on its own thread
+  afterwards, so no other mod or DLL waits on it. A watchdog thread also looks through the modules already loaded
+  (at once, then every 2 s) in case the game was mapped before the trainer or the notification missed it, and runs a
+  failed scan again every 5 s (12 times at most).
 - **Input:** `GetAsyncKeyState` and `XInputGetState` in VIctory's import table go through the trainer, which calls
   what the slot held before (VIctory's, or another mod's hook) and only hides the menu's keys and buttons while
   the menu is open. Hotkeys are only read, never hidden.
@@ -130,10 +139,16 @@ first.
 
 ## Status
 
-Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf` and VIper's `viper-layout` for the
+Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf` (image loading rechecked against `5fabb46e`) and VIper's `viper-layout` for the
 1.0.2.1 executable. The unit tests and the Windows build run in CI on every push. The game actions follow Mandy's
 (tested in Mandy's runtime) and VIper's runtime; this DLL itself hasn't been played in the game by its authors
 yet, so the VIper rows are untested in-game here.
+
+v0.2.1 fixes v0.2.0's game rows staying on "Not yet: the title has not been mapped (still starting)": VIctory sets the
+DLL flag on its copy of the game's executable (`crates/victory-loader/src/prepare.rs`), and v0.2.0 (like every
+earlier version) skipped every image with that flag, so the game was never looked at. It also cleans the vehicle
+list: NativeDB's name table matched some models to social-media handles, lines of dialogue or descriptions, and had
+rows that aren't vehicles; those names are replaced or the rows dropped (`tools/vehicle_catalog.py`).
 
 ## Building
 

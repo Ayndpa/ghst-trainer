@@ -17,6 +17,7 @@
 #[cfg(windows)]
 mod game_actions;
 pub mod hook;
+pub mod init;
 pub mod imports;
 pub mod keys;
 pub mod log;
@@ -112,6 +113,7 @@ mod dll {
             game_actions::set_off("VICTORY_TRAINER_ACTIONS=0: the title's code is left as it is");
         } else {
             hook::watch_images();
+            game_actions::watchdog();
         }
         leonida_menu::start();
         overlay::start();

@@ -1,7 +1,8 @@
-//! Where the trainer meets the title: a DLL-load notification for the title's image (VIctory maps it as
-//! `victory-image-<hash>.dll` with `LoadLibraryExW`, `crates/victory-loader/src/windows.rs`, after the mods
-//! folder's DLLs are loaded and before any title code runs), and the one change made to the title's code: its
-//! call of the cheat input function sent through a jump near the image to `game_actions::frame_hook`.
+//! Where the trainer meets the title: a DLL-load notification for VIctory's images (it maps the game's executable,
+//! then the title's DLLs, each as `victory-image-<hash>.dll` with `LoadLibraryExW` and `IMAGE_FILE_DLL` set,
+//! `crates/victory-loader/src/{prepare,windows}.rs`, after the mods folder's DLLs are loaded and before any title
+//! code runs), the list of loaded modules the watchdog looks through, and the one change made to the game's code:
+//! its call of the cheat input function sent through a jump near the image to `game_actions::frame_hook`.
 
 /// Whether a module's file name is VIctory's mapping of the title (`victory-image-<hash>[-p<hash>].dll`).
 pub fn is_title_image(name: &str) -> bool {
@@ -23,18 +24,18 @@ pub fn near_candidates(at: usize) -> impl Iterator<Item = usize> {
 pub const CALL_BEFORE: [u8; 4] = [0x07, 0, 0, 0];
 
 #[cfg(windows)]
-pub use imp::{redirect_call, watch_images};
+pub use imp::{loaded_modules, redirect_call, watch_images};
 
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::sync::atomic::{AtomicBool, Ordering};
 
-    use leonida_sites::pe::{HEADERS_LEN, ImageInfo};
     use leonida_sites::sites::{call_distance, far_jump};
     use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+    use windows_sys::Win32::Foundation::HMODULE;
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows_sys::Win32::System::ProcessStatus::{K32EnumProcessModules, K32GetModuleBaseNameW};
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualAlloc,
         VirtualProtect,
@@ -66,8 +67,6 @@ mod imp {
     type Notification = unsafe extern "system" fn(u32, *const Loaded, *mut c_void);
     type Register = unsafe extern "system" fn(u32, Notification, *mut c_void, *mut *mut c_void) -> i32;
 
-    static SEEN: AtomicBool = AtomicBool::new(false);
-
     /// Asks ntdll to tell [`loaded`] of every DLL mapped from now on.
     pub fn watch_images() {
         // SAFETY: ntdll is in every process; the names are NUL-terminated.
@@ -92,11 +91,11 @@ mod imp {
         }
     }
 
-    /// The loader's notification, under its lock. For any other DLL it compares the name and returns. For the
-    /// title's image it redirects the one call before `LoadLibraryExW` returns to VIctory (so before any title code
-    /// runs) and leaves every scan to a thread of ours (`game_actions::install`), so no other module's load waits.
+    /// The loader's notification, under its lock. For any other DLL it compares the name and returns. For an image of
+    /// VIctory's it hands it to `game_actions::offer_image`, which redirects the game's one call before
+    /// `LoadLibraryExW` returns to VIctory (so before any game code runs) and leaves every scan to a thread of ours.
     unsafe extern "system" fn loaded(reason: u32, data: *const Loaded, _: *mut c_void) {
-        if reason != LDR_DLL_NOTIFICATION_REASON_LOADED || data.is_null() || SEEN.load(Ordering::Acquire) {
+        if reason != LDR_DLL_NOTIFICATION_REASON_LOADED || data.is_null() {
             return;
         }
         // SAFETY: the loader's data for this call.
@@ -109,24 +108,41 @@ mod imp {
         if !super::is_title_image(&name) {
             return;
         }
-        let base = data.base as usize;
-        let size = (data.size as usize).min(HEADERS_LEN);
-        // SAFETY: the image just mapped, its headers at its start.
-        let headers = unsafe { std::slice::from_raw_parts(base as *const u8, size) };
-        let Some(info) = ImageInfo::parse(headers) else {
-            log(&format!("{name}: its headers do not read"));
-            return;
-        };
-        if info.is_dll {
-            log(&format!("{name}: a DLL of the title, not its executable; not looked at"));
-            return;
+        // SAFETY: an image of VIctory's, just mapped; VIctory never unloads it.
+        if catch_unwind(AssertUnwindSafe(|| unsafe { game_actions::offer_image(data.base as usize, &name, true) })).is_err() {
+            game_actions::set_off("looking at the game's image failed (a panic; see above)");
         }
-        SEEN.store(true, Ordering::Release);
-        log(&format!("the title is mapped ({name}, {:#x} bytes)", info.size_of_image));
-        // SAFETY: the title's executable, just mapped; VIctory runs none of it before this returns.
-        if catch_unwind(AssertUnwindSafe(|| unsafe { game_actions::install(base, &info) })).is_err() {
-            game_actions::set_off("looking at the title failed (a panic; see above)");
+    }
+
+    /// The modules loaded in this process now: base and file name.
+    pub fn loaded_modules() -> Vec<(usize, String)> {
+        // SAFETY: a pseudo handle to our own process; nothing to close.
+        let process = unsafe { GetCurrentProcess() };
+        let mut modules: Vec<HMODULE> = vec![std::ptr::null_mut(); 1024];
+        loop {
+            let mut needed = 0u32;
+            let bytes = u32::try_from(modules.len() * size_of::<HMODULE>()).unwrap_or(u32::MAX);
+            // SAFETY: our own process; the buffer holds `bytes` bytes.
+            if unsafe { K32EnumProcessModules(process, modules.as_mut_ptr(), bytes, &mut needed) } == 0 {
+                log("init: the process's modules could not be listed");
+                return Vec::new();
+            }
+            let count = needed as usize / size_of::<HMODULE>();
+            if count <= modules.len() {
+                modules.truncate(count);
+                break;
+            }
+            modules.resize(count + 64, std::ptr::null_mut());
         }
+        modules
+            .into_iter()
+            .filter_map(|module| {
+                let mut name = [0u16; 260];
+                // SAFETY: a module of our process; the buffer holds 260 UTF-16 units.
+                let len = unsafe { K32GetModuleBaseNameW(process, module, name.as_mut_ptr(), 260) } as usize;
+                (len > 0).then(|| (module as usize, String::from_utf16_lossy(&name[..len.min(260)])))
+            })
+            .collect()
     }
 
     /// One page of executable memory within `call rel32` reach of `at`.
@@ -142,8 +158,10 @@ mod imp {
     /// call to the function right after it ([`super::CALL_BEFORE`]), or nothing is changed.
     ///
     /// # Safety
-    /// `call` is a call instruction in the title's mapped code, which no thread runs yet; `to` is a function
-    /// that stays loaded and takes and gives what the called function does.
+    /// `call` is a call instruction in the title's mapped code; `to` is a function that stays loaded and takes and
+    /// gives what the called function does. A thread may be running that code (a late hook): the displacement is
+    /// written with one 4-byte store, so it sees the old call or the new one (unless those four bytes cross a
+    /// cache line, which this call's do not in VIper's build).
     pub unsafe fn redirect_call(call: usize, to: usize) -> Result<(), String> {
         let at = call + 1;
         // SAFETY: the caller's contract: mapped code.
@@ -167,7 +185,7 @@ mod imp {
             if VirtualProtect(at as *const c_void, 4, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
                 return Err("the title's code could not be made writable".into());
             }
-            std::ptr::copy_nonoverlapping(distance.as_ptr(), at as *mut u8, 4);
+            std::ptr::write_unaligned(at as *mut u32, u32::from_le_bytes(distance));
             let mut ignored = 0;
             VirtualProtect(at as *const c_void, 4, old, &mut ignored);
             FlushInstructionCache(GetCurrentProcess(), at as *const c_void, 4);
@@ -177,6 +195,8 @@ mod imp {
 
     #[cfg(test)]
     mod tests {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
         use super::*;
 
         unsafe extern "win64" fn after() -> u64 {
