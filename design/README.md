@@ -1,0 +1,1 @@
+Pixel's design spec design/ui-v0.3.md was not present when v0.3.0 was cut (2026-12-01). The current look lives in crates/leonida-menu/src/theme.rs as Theme::CURRENT. A later change should swap or overwrite that constant; paint and input read only from there.

@@ -57,15 +57,55 @@ pub fn is_open() -> bool {
     knobs::work() & knobs::DRAW != 0
 }
 
+static SEARCHING: AtomicU16 = AtomicU16::new(0);
+
 /// Whether the title must not see virtual key `vk` now.
 pub fn withheld_key(vk: u8) -> bool {
     let mask = WITHHELD_KEYS.load(Ordering::Relaxed);
-    mask != 0 && crate::input::withheld(mask, vk)
+    if mask != 0 && crate::input::withheld(mask, vk) {
+        return true;
+    }
+    SEARCHING.load(Ordering::Relaxed) != 0 && crate::input::typable_key(vk)
 }
 
 /// The XInput buttons the title must not see now.
 pub fn withheld_pad() -> u16 {
     WITHHELD_PAD.load(Ordering::Relaxed)
+}
+
+
+#[cfg(windows)]
+/// Newly pressed typable keys, as [`Input::Type`]. Held keys do not repeat (Backspace already repeats as Back).
+#[cfg(windows)]
+#[derive(Default)]
+struct Typable {
+    down: u64,
+}
+
+#[cfg(windows)]
+fn typable_pressed(state: &mut Typable, _now: Instant) -> Vec<Input> {
+    let mut out = Vec::new();
+    let mut now = 0u64;
+    // Space, 0-9, A-Z, minus: a compact scan, not a hook of other mods' keys.
+    const KEYS_TO_READ: &[u8] = &[
+        crate::input::VK_SPACE, crate::input::VK_OEM_MINUS,
+        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39,
+        0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D,
+        0x4E, 0x4F, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A,
+    ];
+    for (i, &vk) in KEYS_TO_READ.iter().enumerate() {
+        let bit = 1u64 << i;
+        if crate::poll::down(vk) {
+            now |= bit;
+            if state.down & bit == 0
+                && let Some(c) = crate::input::typable(vk)
+            {
+                out.push(Input::Type(c));
+            }
+        }
+    }
+    state.down = now;
+    out
 }
 
 /// What a present draws.
@@ -202,6 +242,7 @@ fn run() {
         app.handle(Input::Toggle);
     }
     let mut keys = Keys::default();
+    let mut typed = Typable::default();
     let mut withheld = Withheld::default();
     let mut pads = crate::poll::Pads::default();
     let mut hotkeys = Hotkeys::default();
@@ -224,6 +265,11 @@ fn run() {
         for input in keys.step(held, now) {
             changed |= app.handle(input);
         }
+        if focused && app.menu.searching() {
+            for input in typable_pressed(&mut typed, now) {
+                changed |= app.handle(input);
+            }
+        }
         // F1 is VIctory's menu, which reads the same arrows: ours closes and lets the keys go.
         if yielder.step(app.menu.is_open(), focused && crate::poll::down(VK_F1)) {
             changed |= app.handle(Input::Toggle);
@@ -236,6 +282,7 @@ fn run() {
             changed = true;
         }
         let open = app.menu.is_open();
+        SEARCHING.store(u16::from(app.menu.searching()), Ordering::Relaxed);
         // Closed: presents stop drawing at once. Opened: once its picture
         // is painted (below), so no present shows the one from last time.
         if !open && is_open() {

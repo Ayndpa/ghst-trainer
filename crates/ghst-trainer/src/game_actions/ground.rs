@@ -201,7 +201,7 @@ impl Game {
     ///
     /// # Safety
     /// On the game's thread, from the deferred call; `veh` a live vehicle.
-    unsafe fn place_on_ground(&self, veh: usize) -> Result<(), String> {
+    pub(super) unsafe fn place_on_ground(&self, veh: usize) -> Result<(), String> {
         let f = self.eng(Engine::VehiclePlaceOnGround)?;
         // SAFETY: the game's function at a site checked by its bytes; it takes the vehicle.
         unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize)>(f)(veh) };

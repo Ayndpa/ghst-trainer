@@ -53,6 +53,8 @@ impl Item {
 pub struct Page {
     pub title: &'static str,
     pub items: Vec<Item>,
+    /// Letters type a filter over the labels and ids (a long list: vehicles, weapons, peds).
+    pub searchable: bool,
 }
 
 /// An item's value.
@@ -89,6 +91,8 @@ pub enum Input {
     Right,
     Select,
     Back,
+    /// A character typed into a searchable page's filter.
+    Type(char),
 }
 
 /// Where the cursor is on one page of the stack.
@@ -145,6 +149,8 @@ pub struct View {
     /// highlight jumps instead of sliding.
     pub page: usize,
     pub scroll: usize,
+    /// `Some` on a searchable page: the text typed so far (empty if nothing has been typed).
+    pub search: Option<String>,
 }
 
 /// The menu: its pages and where the cursor is.
@@ -156,6 +162,8 @@ pub struct Menu {
     visible: usize,
     /// The backend's last answer, until the cursor moves.
     message: Option<(String, bool)>,
+    /// The filter typed on a searchable page (cleared when leaving the page).
+    filter: String,
 }
 
 impl Menu {
@@ -172,6 +180,7 @@ impl Menu {
             open: false,
             visible: visible.max(1),
             message: None,
+            filter: String::new(),
         }
     }
 
@@ -217,9 +226,39 @@ impl Menu {
         &self.pages[self.cursor().page]
     }
 
-    /// The selected item, if the page has any.
+    /// Whether the open menu is on a searchable page (typed keys are for the filter, and withheld from the title).
+    pub fn searching(&self) -> bool {
+        self.open && self.page().searchable
+    }
+
+    /// Whether `item`'s label or id contains `query` (any case, spaces as `_`).
+    pub fn matches(item: &Item, query: &str) -> bool {
+        let q = query.trim().to_ascii_lowercase().replace(' ', "_");
+        if q.is_empty() {
+            return true;
+        }
+        let hay = |s: &str| s.to_ascii_lowercase().replace(' ', "_");
+        hay(item.label).contains(&q) || hay(item.id).contains(&q)
+    }
+
+    fn listed(&self) -> Vec<&Item> {
+        let items = &self.page().items;
+        if !self.page().searchable || self.filter.is_empty() {
+            return items.iter().collect();
+        }
+        items.iter().filter(|i| Menu::matches(i, &self.filter)).collect()
+    }
+
+    fn reset_list_cursor(&mut self) {
+        let c = self.cursor_mut();
+        c.selected = 0;
+        c.scroll = 0;
+        self.message = None;
+    }
+
+    /// The selected item, if the (filtered) page has any.
     pub fn selected(&self) -> Option<&Item> {
-        self.page().items.get(self.cursor().selected)
+        self.listed().get(self.cursor().selected).copied()
     }
 
     /// The pages open, the first page first.
@@ -247,9 +286,20 @@ impl Menu {
         if !self.open {
             return false;
         }
-        let count = self.page().items.len();
+        let count = self.listed().len();
         match input {
             Input::Toggle => unreachable!(),
+            Input::Type(c) => {
+                if !self.page().searchable {
+                    return false;
+                }
+                if self.filter.len() >= 32 || !(c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-')) {
+                    return false;
+                }
+                self.filter.push(c);
+                self.reset_list_cursor();
+                true
+            }
             Input::Up | Input::Down => {
                 if count == 0 {
                     return false;
@@ -302,6 +352,7 @@ impl Menu {
                 match item.kind {
                     Kind::Submenu(page) => {
                         if page < self.pages.len() {
+                            self.filter.clear();
                             self.stack.push(Cursor {
                                 page,
                                 selected: 0,
@@ -323,6 +374,12 @@ impl Menu {
                 true
             }
             Input::Back => {
+                if self.page().searchable && !self.filter.is_empty() {
+                    self.filter.pop();
+                    self.reset_list_cursor();
+                    return true;
+                }
+                self.filter.clear();
                 if self.stack.len() > 1 {
                     self.stack.pop();
                 } else {
@@ -348,7 +405,7 @@ impl Menu {
 
     /// Moves the selection a screenful down (or up) a page longer than the screen; whether it moved.
     fn turn_page(&mut self, forward: bool) -> bool {
-        let (count, visible) = (self.page().items.len(), self.visible);
+        let (count, visible) = (self.listed().len(), self.visible);
         if count <= visible {
             return false;
         }
@@ -378,9 +435,10 @@ impl Menu {
     pub fn view(&self, backend: &dyn Backend) -> View {
         let c = *self.cursor();
         let page = self.page();
-        let count = page.items.len();
+        let listed = self.listed();
+        let count = listed.len();
         let end = (c.scroll + self.visible).min(count);
-        let rows = page.items[c.scroll.min(end)..end]
+        let rows = listed[c.scroll.min(end)..end]
             .iter()
             .map(|item| Row {
                 label: item.label.to_owned(),
@@ -394,7 +452,22 @@ impl Menu {
                 Ok(()) => (item.help.to_owned(), false),
                 Err(why) => (why, true),
             },
+            (None, None) if page.searchable => ("No match. Type to filter, Backspace to edit.".into(), false),
             (None, None) => (String::new(), false),
+        };
+        let footer = if page.searchable && self.message.is_none() {
+            let typed = if self.filter.is_empty() {
+                "Type to filter.".to_owned()
+            } else {
+                format!("Filter: {}_", self.filter)
+            };
+            if footer.is_empty() {
+                typed
+            } else {
+                format!("{typed}  {footer}")
+            }
+        } else {
+            footer
         };
         View {
             caption: page.title.to_uppercase(),
@@ -412,6 +485,7 @@ impl Menu {
             depth: self.depth(),
             page: c.page,
             scroll: c.scroll,
+            search: page.searchable.then(|| self.filter.clone()),
         }
     }
 }
@@ -498,14 +572,12 @@ mod tests {
                 ),
                 Item::new("a", "Action", "acts", Kind::Action),
                 Item::new("xa", "Missing", "absent", Kind::Action),
-            ],
-        };
+            ], searchable: false};
         let sub = Page {
             title: "Sub",
             items: (0..12)
                 .map(|_| Item::new("s", "Row", "", Kind::Action))
-                .collect(),
-        };
+                .collect(), searchable: false};
         let mut m = Menu::new(vec![main, sub], 5);
         m.handle(Input::Toggle, &mut Fake::default());
         m
@@ -517,8 +589,7 @@ mod tests {
         let mut m = Menu::new(
             vec![Page {
                 title: "P",
-                items: vec![Item::new("t", "T", "", Kind::Toggle)],
-            }],
+                items: vec![Item::new("t", "T", "", Kind::Toggle)], searchable: false}],
             3,
         );
         assert!(!m.is_open());
@@ -670,12 +741,10 @@ mod tests {
         // Page 1 is volatile and now shorter: back to the first page.
         let main = Page {
             title: "Main",
-            items: vec![Item::new("sub", "Sub", "", Kind::Submenu(1))],
-        };
+            items: vec![Item::new("sub", "Sub", "", Kind::Submenu(1))], searchable: false};
         let sub = Page {
             title: "Sub",
-            items: vec![Item::new("s", "Row", "", Kind::Action)],
-        };
+            items: vec![Item::new("s", "Row", "", Kind::Action)], searchable: false};
         m.replace_pages(vec![main.clone(), sub.clone()], 1);
         assert_eq!((m.depth(), m.page().title), (0, "Main"));
         assert_eq!(m.selected().unwrap().id, "sub");
@@ -686,8 +755,7 @@ mod tests {
         // A page that is gone is popped whatever.
         let only = Page {
             title: "Only",
-            items: vec![],
-        };
+            items: vec![], searchable: false};
         m.replace_pages(vec![only], 5);
         assert_eq!((m.depth(), m.page().title), (0, "Only"));
         assert!(m.selected().is_none());
@@ -716,7 +784,7 @@ mod tests {
         assert_eq!(m.selected().unwrap().id, "xa");
         assert!(b.done.is_empty(), "nothing is done by a page turn");
         // A page that fits the screen does not turn.
-        let mut short = Menu::new(vec![Page { title: "P", items: vec![Item::new("a", "A", "", Kind::Action)] }], 5);
+        let mut short = Menu::new(vec![Page { title: "P", items: vec![Item::new("a", "A", "", Kind::Action)], searchable: false}], 5);
         short.handle(Input::Toggle, &mut b);
         assert!(!short.handle(Input::Right, &mut b) && !short.handle(Input::Left, &mut b));
         // The sub page has 12 rows and shows 5.
@@ -736,5 +804,39 @@ mod tests {
         m.handle(Input::Left, &mut b);
         assert_eq!(m.cursor().selected, 0);
         assert!(b.done.is_empty());
+    }
+
+
+    #[test]
+    fn a_searchable_page_filters_as_you_type_and_backspace_edits() {
+        let page = Page {
+            title: "P",
+            items: vec![
+                Item::new("ped.aaaa", "Jason", "j", Kind::Action),
+                Item::new("ped.bbbb", "Lucia", "l", Kind::Action),
+                Item::new("ped.cccc", "Mandy", "m", Kind::Action),
+            ],
+            searchable: true,
+        };
+        let mut b = Fake::default();
+        let mut m = Menu::new(vec![page], 11);
+        m.handle(Input::Toggle, &mut b);
+        assert_eq!(m.view(&b).rows.len(), 3);
+        assert_eq!(m.view(&b).search.as_deref(), Some(""));
+        assert!(m.view(&b).footer.contains("Type to filter"));
+        assert!(m.handle(Input::Type('j'), &mut b));
+        assert_eq!(m.view(&b).rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Jason"]);
+        assert_eq!(m.view(&b).search.as_deref(), Some("j"));
+        assert!(m.handle(Input::Type('x'), &mut b));
+        assert!(m.view(&b).rows.is_empty());
+        assert!(m.handle(Input::Back, &mut b));
+        assert_eq!(m.view(&b).rows.len(), 1);
+        assert!(m.handle(Input::Back, &mut b));
+        assert_eq!(m.view(&b).rows.len(), 3, "empty filter shows all");
+        m.handle(Input::Type('l'), &mut b);
+        m.handle(Input::Back, &mut b); // clears filter
+        m.handle(Input::Back, &mut b); // closes
+        assert!(!m.is_open());
+        assert!(!m.handle(Input::Type('j'), &mut b), "typing is ignored while closed");
     }
 }

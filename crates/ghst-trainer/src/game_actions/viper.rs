@@ -36,6 +36,10 @@ const SET_VEHICLE_ENGINE_ON: u64 = 0x3465_D187_49B3_05EB;
 const IS_VEHICLE_ENGINE_ON: u64 = 0xD336_13CF_E552_CF8A;
 const MODIFY_VEHICLE_TOP_SPEED: u64 = 0x8B35_3295_CA52_6C73;
 const SET_VEHICLE_DIRT_LEVEL: u64 = 0xAB0E_AE71_BC51_83FC;
+const GET_ENTITY_HEADING: u64 = 0x91D0_AAF8_3DCF_226A;
+const SET_ENTITY_HEADING: u64 = 0xBA3B_9AE4_30D4_63F9;
+const SET_CURRENT_PED_WEAPON: u64 = 0xAB68_83F3_5209_6D4D;
+const DROP_PED_WEAPON: u64 = 0x1ACC_EB7B_C3D6_19F5;
 
 // VIper's trainer's numbers.
 const FAST_RUN: f32 = 1.5;
@@ -46,13 +50,11 @@ const POWER_PERCENT: f32 = 50.0;
 const DAMAGE: [u64; 4] = [4, 8, 7, 10];
 
 /// What VIper's trainer does that is not done here, and why: the rows stay, dimmed, with this as their help.
-pub const DIMMED: [(&str, &str); 10] = [
-    ("vehicle.flip", "Not ported: VIper flips through the vehicle's own heading setter, checked in its vtable, and its place-on-ground; neither is ported yet."),
-    ("player.character", "Not ported: VIper's character switch streams the ped model and swaps the player's ped (CHANGE_PLAYER_PED) with its outfit; not ported yet."),
+pub const DIMMED: [(&str, &str); 8] = [
     ("player.relationship", "Not ported: VIper pins Jason & Lucia's relationship through the story scripts' globals; not ported yet."),
     ("player.criminal", "Not ported: VIper pins the criminal profile through the story scripts' globals; not ported yet."),
     ("world.clear_area", "Not ported: VIper's Clear area walks the ped and vehicle pools and deletes only ambient entities; not ported yet."),
-    ("world.skip_mission", "Not ported: VIper's Skip mission drives the mission scripts' own pass; not ported yet."),
+    ("world.skip_mission", "Not ported: VIper's Skip mission patches the mission script's bytes, which could clash with other mods."),
     ("world.skip_checkpoint", "Not ported: VIper sets the mission fail screen's script variable; not ported yet."),
     ("world.skip_cutscene", "Not ported: VIper's cutscene skip uses the cutscene manager; not ported yet."),
     ("world.companion", "Not ported: VIper's companion needs its ped spawn and task machinery; not ported yet."),
@@ -82,6 +84,7 @@ pub enum Feat {
     Engine,
     Repair,
     Boost,
+    Flip,
     Waypoint,
     /// A weapon by its item hash.
     Weapon(u32),
@@ -152,6 +155,7 @@ pub fn feat(id: &str) -> Option<Feat> {
         "player.no_ragdoll" => Feat::NoRagdoll,
         "vehicle.repair" => Feat::Repair,
         "vehicle.boost" => Feat::Boost,
+        "vehicle.flip" => Feat::Flip,
         "vehicle.god" => Feat::VehicleGod,
         "vehicle.engine" => Feat::Engine,
         "vehicle.power" => Feat::Power,
@@ -218,6 +222,16 @@ pub fn route(f: Feat) -> Need {
             PED_SITE,
         ),
         Feat::Boost => need(&[], &[E::PedComponent51, E::VehicleFromId, E::PhysicsComponent, E::PhysicsSetVelocity], PED_SITE),
+        Feat::Flip => need(
+            &[
+                N_PED,
+                ("GET_PLAYER_VEHICLE", GET_PLAYER_VEHICLE),
+                ("GET_ENTITY_HEADING", GET_ENTITY_HEADING),
+                ("SET_ENTITY_HEADING", SET_ENTITY_HEADING),
+            ],
+            &[E::VehiclePlaceOnGround],
+            PED_SITE,
+        ),
         Feat::Waypoint => need(
             &[],
             &[
@@ -456,6 +470,17 @@ impl Game {
                     }
                     Ok("vehicle repaired and cleaned (the repair shows next frame)".into())
                 }
+                Feat::Flip => {
+                    let h = self.my_vehicle()?;
+                    let heading = self.native(GET_ENTITY_HEADING, &[h[0], h[1]])?;
+                    let heading = f32::from_bits(heading[0] as u32);
+                    if !heading.is_finite() {
+                        return Err("the vehicle's heading is not a number".into());
+                    }
+                    self.native(SET_ENTITY_HEADING, &[h[0], h[1], f32_slot(heading)])?;
+                    self.place_on_ground(self.my_vehicle_ptr()?)?;
+                    Ok(format!("vehicle flipped upright (heading {heading:.1})"))
+                }
                 Feat::Boost => {
                     let veh = self.my_vehicle_ptr()?;
                     let id = read_u32(veh + eng::ENTITY_ID).ok_or("the vehicle's id does not read")?;
@@ -541,8 +566,29 @@ impl Game {
             if txn == 0 {
                 return Err(format!("the inventory did not take {hash:#010x} (already carried, or no slot)"));
             }
-            Ok(format!("weapon {hash:#010x} with {ammo} rounds"))
+            let given = format!("weapon {hash:#010x} with {ammo} rounds");
+            if leonida_menu::config::weapon_pickups() {
+                return self.drop_as_pickup(hash, given);
+            }
+            Ok(given)
         }
+    }
+
+    /// Draws `hash` and drops it, so it becomes a pickup at the player's feet.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call, after the weapon was added to the inventory.
+    unsafe fn drop_as_pickup(&self, hash: u32, given: String) -> Result<String, String> {
+        // SAFETY: forwarded from this function's contract.
+        let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+        if me[0] == 0 && me[1] == 0 {
+            return Err(format!("{given}, but it was not dropped: there is no player"));
+        }
+        unsafe { self.native(SET_CURRENT_PED_WEAPON, &[me[0], me[1], u64::from(hash), 1, 0, 0, 0, 0]) }
+            .map_err(|why| format!("{given}, but it was not equipped to drop ({why})"))?;
+        unsafe { self.native(DROP_PED_WEAPON, &[me[0], me[1], 0, 0]) }
+            .map_err(|why| format!("{given}, but it was not dropped ({why})"))?;
+        Ok(format!("{given}; dropped as a pickup at your feet"))
     }
 
     /// Gives again the toggles that are on (a new ped after a death or a switch, another vehicle).
@@ -646,7 +692,7 @@ mod tests {
             seen[i] = true;
         }
         assert!(seen.iter().all(|s| *s));
-        for f in [Feat::Engine, Feat::Repair, Feat::Boost, Feat::Waypoint, Feat::Weapon(1), Feat::Loadout] {
+        for f in [Feat::Engine, Feat::Repair, Feat::Boost, Feat::Flip, Feat::Waypoint, Feat::Weapon(1), Feat::Loadout] {
             assert_eq!(toggle(f), None, "{f:?}");
         }
     }

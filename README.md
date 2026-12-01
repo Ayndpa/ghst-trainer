@@ -31,11 +31,13 @@ folder. Nothing else is changed: no game files, no settings and no VIctory files
 | **Up / Down** (or numpad 8 / 2) | d-pad up / down | Move |
 | **Left / Right** (or numpad 4 / 6) | d-pad left / right | Change a value; on a long list, a page up or down |
 | **Enter** (or numpad 5) | A | Select or switch on and off |
-| **Backspace** (or numpad 0) | B | Go back |
+| **Letters, digits, space, -** | | On a searchable page (vehicles, weapons, characters): type to filter |
+| **Backspace** (or numpad 0) | B | On a searchable page, delete the last letter of the filter; if it is empty, go back |
 | **F1** | | Closes GHST's menu, so VIctory's own F1 menu gets the keys |
 
 While the menu is open the game doesn't see these keys and buttons, so the arrows don't move the camera or the
-character. Everything else (WASD, the mouse, every other key) still reaches the game and VIctory. A key that closed
+character. On a searchable page, letters, digits, space and minus are hidden too, only while that page is open.
+Everything else (WASD, the mouse, every other key) still reaches the game and VIctory. A key that closed
 the menu stays hidden from the game until you let it go. While the menu is closed nothing is hidden.
 
 ## Hotkeys
@@ -61,10 +63,10 @@ VIper's layout: **Spawn vehicle**, **Player**, **Vehicle**, **Weapons**, **World
 
 | Page | Rows |
 |---|---|
-| Spawn vehicle | All 325 vehicle models by the names the game shows (plus any in `ghst-trainer-vehicles.txt`); boats and aircraft on their own Boats and Aircraft pages |
-| Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, Bulletproof, Fireproof, Explosion-proof, No fall damage, No ragdoll, Wanted level, Clear wanted level, Never wanted; Character, Relationship status, Criminal status (dimmed) |
-| Vehicle | Repair & clean, Boost, Invincible vehicle, Engine, More power; Flip upright (dimmed) |
-| Weapons | Give loadout (F6), then 57 weapons by group |
+| Spawn vehicle | All 325 vehicle models (type to filter), plus any in `ghst-trainer-vehicles.txt`; boats and aircraft on their own searchable Boats and Aircraft pages |
+| Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level, Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status, Criminal status (dimmed) |
+| Vehicle | Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power |
+| Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), then 57 weapons by group (type to filter) |
 | World | Teleport to waypoint, Morning / Noon / Evening / Night, Freeze time, Weather (15 types, Natural, Freeze), Slow motion, Time of day, Teleport (save, load, forward 10 m), Inspect; Clear area, Skip mission, Skip checkpoint, Skip cutscene, Spawn companion, Spawn prop, What am I looking at (dimmed) |
 | Settings | Menu size, Hotkeys, About |
 
@@ -151,13 +153,28 @@ looking for its code, or "scan failed: ..." with what was missing).
   (read over HID), the d-pad, A and B still reach the game while the menu is open.
 - While the menu is open, VIctory's own F1 and F3 menus don't get the arrow keys either (press F1 to close GHST's
   menu first).
+- Character swap is on foot only. It requests the model and waits up to about 5 s; if the model does not load, the
+  menu says so and nothing is changed. "Yourself" is the model recorded on the first successful swap in that run
+  (not a saved outfit). VIper's spawn-a-ped-and-`CHANGE_PLAYER_PED` path is not used: the param block for
+  `CREATE_PED_FROM_PARAMS` is not ported. The game's `SET_PLAYER_MODEL` is used instead.
+- "Give as pickups" adds the weapon as usual, then equips it and calls `DROP_PED_WEAPON`, so it lands at your feet
+  (not a guaranteed point in front of you). `CREATE_PICKUP` is not used: its hashes are not known, and a wrong call
+  can crash.
+- Flip upright sets the vehicle's current heading again (VIper's way of righting it) and then places it on the ground.
 
 ## Status
 
 Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf` (image loading rechecked against `5fabb46e`) and VIper's `viper-layout` for the
 1.0.2.1 executable. The unit tests and the Windows build run in CI on every push. The game actions follow Mandy's
 (tested in Mandy's runtime) and VIper's runtime; this DLL itself hasn't been played in the game by its authors
-yet, so the VIper rows are untested in-game here.
+yet, so the VIper rows are untested in-game here. acedeeno confirmed v0.2.3's waypoint teleport in the game.
+
+v0.3.0 adds a Character page for any ped in the NativeDB list (searchable), a Weapons "Give as pickups" toggle
+persisted in `ghst-trainer.ini`, Flip upright, and type-to-filter on the long lists. The current look is collected
+in one `Theme` type (`crates/leonida-menu/src/theme.rs`) so a later design spec can swap it; this release does not
+restyle. Pixel's `design/ui-v0.3.md` was not in the tree when this was cut. VIper's example trainer has no noclip
+or super-jump; those were not invented. Companion, prop, look-at, clear area, relationship, criminal, skip mission /
+checkpoint / cutscene stay dimmed (see the rows and NOTICE).
 
 v0.2.3 fixes Teleport to waypoint saying "there is no waypoint on the map" with a waypoint set: in v0.2.1's log VIper's
 waypoint manager was there but its blip and set flag read 0. It now falls back on the map's waypoint place

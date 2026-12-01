@@ -12,6 +12,10 @@
 //! ammo = 250
 //! ```
 
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::catalog::{VEHICLES, WEAPONS};
 use crate::hotkeys::Bindings;
 
@@ -36,11 +40,13 @@ pub struct Config {
     /// Item hashes, given in this order.
     pub weapons: Vec<u32>,
     pub ammo: u32,
+    /// Weapons are dropped as pickups instead of put in the inventory.
+    pub weapon_pickups: bool,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { keys: Bindings::default(), vehicle: DEFAULT_VEHICLE.into(), weapons: DEFAULT_LOADOUT.to_vec(), ammo: DEFAULT_AMMO }
+        Config { keys: Bindings::default(), vehicle: DEFAULT_VEHICLE.into(), weapons: DEFAULT_LOADOUT.to_vec(), ammo: DEFAULT_AMMO, weapon_pickups: false }
     }
 }
 
@@ -109,10 +115,95 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Ok(ammo) => config.ammo = ammo.min(9999),
                 Err(_) => notes.push(format!("{at}: ammo {value:?} is not a number")),
             },
+            ("trainer", "weapon_pickups") => match parse_bool(value) {
+                Some(on) => config.weapon_pickups = on,
+                None => notes.push(format!("{at}: weapon_pickups {value:?} is not on or off")),
+            },
             _ => notes.push(format!("{at}: [{section}] {key} is not a setting")),
         }
     }
     (config, notes)
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+static INI_PATH: OnceLock<PathBuf> = OnceLock::new();
+static WEAPON_PICKUPS: AtomicBool = AtomicBool::new(false);
+
+/// Remembers the ini path and the loaded pickup toggle (called once when the DLL starts).
+pub fn apply(config: &Config, path: PathBuf) {
+    let _ = INI_PATH.set(path);
+    WEAPON_PICKUPS.store(config.weapon_pickups, Ordering::Relaxed);
+}
+
+pub fn weapon_pickups() -> bool {
+    WEAPON_PICKUPS.load(Ordering::Relaxed)
+}
+
+/// Sets the pickup toggle in memory and writes `weapon_pickups` into `ghst-trainer.ini` (creating or updating that line only).
+pub fn set_weapon_pickups(on: bool) -> Result<(), String> {
+    WEAPON_PICKUPS.store(on, Ordering::Relaxed);
+    let path = INI_PATH.get().ok_or("ghst-trainer.ini's path is not known yet")?;
+    write_key(path, "trainer", "weapon_pickups", if on { "yes" } else { "no" })
+}
+
+/// Updates or appends `key = value` under `[section]` in `path`, leaving every other line as it was.
+fn write_key(path: &Path, section: &str, key: &str, value: &str) -> Result<(), String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{} not written ({e})", path.display())),
+    };
+    let want = section.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut in_section = false;
+    let mut seen_section = false;
+    let mut replaced = false;
+    for line in text.lines() {
+        let trimmed = line.split(['#', ';']).next().unwrap_or("").trim();
+        if let Some(name) = trimmed.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            if in_section && !replaced {
+                out.push_str(&format!("{key} = {value}\n"));
+                replaced = true;
+            }
+            in_section = name.trim().eq_ignore_ascii_case(&want);
+            seen_section |= in_section;
+        } else if in_section && !replaced
+            && let Some((k, _)) = trimmed.split_once('=')
+            && k.trim().eq_ignore_ascii_case(key)
+        {
+            let comment = line
+                .split_once('#')
+                .or_else(|| line.split_once(';'))
+                .map(|(_, c)| format!(" #{c}"))
+                .unwrap_or_default();
+            out.push_str(&format!("{key} = {value}{comment}\n"));
+            replaced = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if in_section && !replaced {
+        out.push_str(&format!("{key} = {value}\n"));
+        replaced = true;
+    }
+    if !replaced {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        if !seen_section {
+            out.push_str(&format!("[{section}]\n"));
+        }
+        out.push_str(&format!("{key} = {value}\n"));
+    }
+    std::fs::write(path, out).map_err(|e| format!("{} not written ({e})", path.display()))
 }
 
 #[cfg(test)]
@@ -152,5 +243,29 @@ mod tests {
         assert_eq!(notes.len(), 5, "{notes:?}");
         assert!(notes[0].contains("line 4") && notes[0].contains("VIctory"));
         assert!(notes[1].contains("Laser Gun"));
+        assert!(!c.weapon_pickups);
+    }
+
+    #[test]
+    fn weapon_pickups_reads_and_a_file_keeps_its_other_lines() {
+        let (c, notes) = parse("[trainer]\nweapon_pickups = yes\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(c.weapon_pickups);
+        let dir = std::env::temp_dir().join(format!("ghst-ini-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("ghst-trainer.ini");
+        std::fs::write(&path, "[trainer]\nvehicle = sanchez\nammo = 250\n# keep me\n").unwrap();
+        write_key(&path, "trainer", "weapon_pickups", "yes").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("vehicle = sanchez"));
+        assert!(text.contains("ammo = 250"));
+        assert!(text.contains("# keep me"));
+        assert!(text.contains("weapon_pickups = yes"));
+        write_key(&path, "trainer", "weapon_pickups", "no").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("weapon_pickups = no"));
+        assert_eq!(text.matches("weapon_pickups").count(), 1);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use crate::model::Input;
+use crate::theme::Theme;
 
 /// Virtual keys.
 pub const VK_BACK: u8 = 0x08;
@@ -54,12 +55,11 @@ pub const PAD_MENU: u16 = PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_A | PAD
 
 /// Held this long, a key starts repeating, then at this rate, and faster
 /// still once held a while.
-const DELAY: Duration = Duration::from_millis(320);
-const RATE: Duration = Duration::from_millis(75);
-const FAST_AFTER: Duration = Duration::from_millis(1600);
-const FAST_RATE: Duration = Duration::from_millis(35);
-/// A second open or close this soon after one is a bounce.
-const TOGGLE_GAP: Duration = Duration::from_millis(200);
+const DELAY: Duration = Theme::CURRENT.key_delay;
+const RATE: Duration = Theme::CURRENT.key_rate;
+const FAST_AFTER: Duration = Theme::CURRENT.key_fast_after;
+const FAST_RATE: Duration = Theme::CURRENT.key_fast_rate;
+const TOGGLE_GAP: Duration = Theme::CURRENT.toggle_gap;
 
 /// What is held: keyboard keys and pad buttons, as [`Input`]s.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,6 +75,7 @@ impl Held {
             Input::Right => 4,
             Input::Select => 5,
             Input::Back => 6,
+            Input::Type(_) => 7,
         }
     }
 
@@ -219,6 +220,26 @@ impl Withheld {
 }
 
 /// Whether `vk` is withheld under `mask`.
+/// Virtual keys typed into a searchable page: letters, digits, space, minus / underscore.
+pub const VK_SPACE: u8 = 0x20;
+pub const VK_OEM_MINUS: u8 = 0xBD;
+
+/// The character a typable virtual key should add to the filter (letters as lower case).
+pub fn typable(vk: u8) -> Option<char> {
+    match vk {
+        VK_SPACE => Some(' '),
+        b if (0x30..=0x39).contains(&b) => Some(char::from(b)),
+        b if (0x41..=0x5A).contains(&b) => Some(char::from(b + 32)),
+        VK_OEM_MINUS => Some('_'),
+        _ => None,
+    }
+}
+
+/// Whether `vk` is a typable filter key (withheld from the title while a searchable page is open).
+pub fn typable_key(vk: u8) -> bool {
+    typable(vk).is_some()
+}
+
 pub fn withheld(mask: u16, vk: u8) -> bool {
     KEYS.iter()
         .enumerate()

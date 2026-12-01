@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 use leonida_menu::classes::{self, Class};
 use leonida_menu::knobs;
 use leonida_menu::model::Value;
-use leonida_menu::tree::{MODEL_PREFIX, TIMES, WEATHERS};
+use leonida_menu::tree::{MODEL_PREFIX, TIMES, WEATHERS, ped_hash};
 use leonida_sites::engine::{self as engine_sites, EngineSites};
 use leonida_sites::natives::{self, Natives};
 use leonida_sites::pe::ImageInfo;
@@ -55,6 +55,7 @@ use crate::log::line as log;
 use crate::mem;
 use crate::place;
 
+mod character;
 mod ground;
 mod viper;
 pub use viper::configure;
@@ -100,6 +101,8 @@ pub enum Request {
     Info,
     /// One of VIper's rows ([`viper`]), on or off for a toggle.
     Viper(viper::Feat, bool),
+    /// `None` is "Yourself".
+    Character(Option<u64>),
 }
 
 /// The title's functions, each at the address its pattern gave.
@@ -695,6 +698,7 @@ impl Game {
             Request::Info => Ok(unsafe { self.info(frame) }),
             // SAFETY: forwarded from this function's contract.
             Request::Viper(feat, on) => unsafe { self.viper(feat, on) },
+            Request::Character(hash) => unsafe { self.start_character(hash, frame) },
         }
     }
 
@@ -831,7 +835,7 @@ impl Game {
                 Ok(line) => log(&format!("update {frame}: {line}")),
                 Err(why) => {
                     log(&format!("update {frame}: {request:?} not done: {why}"));
-                    if matches!(request, Request::Spawn(_)) || viper::is_waypoint(&request) {
+                    if matches!(request, Request::Spawn(_) | Request::Character(_)) || viper::is_waypoint(&request) {
                         knobs::notify(why, true);
                     }
                 }
@@ -869,6 +873,9 @@ impl Game {
             // SAFETY: forwarded from this function's contract.
             unsafe { self.keep_up(frame) };
         }
+        if character::busy() {
+            let _ = unsafe { self.keep_character(frame) };
+        }
         if ground::busy() {
             // SAFETY: forwarded from this function's contract.
             unsafe {
@@ -897,7 +904,7 @@ fn work_waits(frame: u64) -> bool {
         || (GOD.load(Ordering::Relaxed) && frame >= GOD_AT.load(Ordering::Relaxed) + GOD_EVERY)
         || (WORLD_ON.load(Ordering::Relaxed) && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY)
         || viper::keep_due(frame)
-        || ground::busy()
+        || ground::busy() || character::busy()
 }
 
 /// How many of the title's updates apart god mode is given to the player again while it is on.
@@ -1016,6 +1023,8 @@ fn since_attach() -> u64 {
 /// Whether `id` is a menu item the game actions answer for.
 fn ours(id: &str) -> bool {
     id.starts_with(MODEL_PREFIX)
+        || id.starts_with("ped.")
+        || id == "weapons.pickup"
         || viper::feat(id).is_some()
         || viper::dimmed(id).is_some()
         || TIMES.iter().any(|(row, _, _)| *row == id)
@@ -1069,6 +1078,10 @@ fn available(id: &str) -> Option<Result<(), String>> {
         id if id.starts_with(MODEL_PREFIX) => {
             game.ready(&[Site::CheatTable, Site::PlayerPed], true).and_then(|()| game.spawn_function().map(|_| ()))
         }
+        id if id == "ped.yourself" || id.starts_with("ped.") => {
+            game.ready(&[], true).and_then(|()| character::missing(game).map_or(Ok(()), Err))
+        }
+        "weapons.pickup" => game.ready(&[], true),
         "player.wanted" | "player.clear_wanted" | "player.never_wanted" => game.ready(WANTED_SITES, true),
         "time.hour" | "time.forward" | "time.back" | "time.system" => game.ready(CLOCK_SITES, false),
         id if TIMES.iter().any(|(row, _, _)| *row == id) => game.ready(CLOCK_SITES, false),
@@ -1107,6 +1120,7 @@ fn value(id: &str) -> Option<Value> {
             Value::Index(shown.unwrap_or(0))
         }
         "weather.freeze" => Value::Bool(game.weather().is_some_and(|w| w.forced != u32::MAX)),
+        "weapons.pickup" => Value::Bool(leonida_menu::config::weapon_pickups()),
         _ => return None,
     })
 }
@@ -1152,6 +1166,17 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         (id, _) if id.starts_with(MODEL_PREFIX) => {
             let name = &id[MODEL_PREFIX.len()..];
             asked(Request::Spawn(model_key(name)), format!("Asked the title's vehicle spawn for {name}."))
+        }
+        ("weapons.pickup", Value::Bool(on)) => {
+            leonida_menu::config::set_weapon_pickups(on)
+                .map(|()| Some(format!("Weapons will be {}.", if on { "dropped as pickups at your feet" } else { "given into your inventory" })))
+                .map_err(|why| format!("The setting was changed for this session only: {why}"))
+                .or_else(|why| Ok(Some(format!("Weapons will be {} ({why}).", if on { "dropped as pickups" } else { "given to you" }))))
+        }
+        ("ped.yourself", _) => asked(Request::Character(None), "Asked to switch back to your own character.".into()),
+        (id, _) if ped_hash(id).is_some() => {
+            let hash = ped_hash(id).unwrap();
+            asked(Request::Character(Some(hash)), format!("Asked to play as {}.", leonida_menu::peds::ped_of(hash).map_or_else(|| format!("{hash:#018x}"), |p| p.name.to_owned())))
         }
         ("player.wanted", Value::Number(level)) => {
             let level = level.round().clamp(0.0, 6.0) as i32;

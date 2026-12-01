@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 use crate::actions::GameActions;
 use crate::catalog::{VEHICLES, WEAPONS};
 use crate::classes::{Class, class_of};
+use crate::peds::{self, PEDS, PINNED};
 use crate::knobs;
 use crate::model::{Backend, Id, Item, Kind, Page, Value};
 
@@ -30,7 +31,8 @@ const TELEPORT: usize = 8;
 const SETTINGS: usize = 9;
 const BOATS_PAGE: usize = 10;
 const AIRCRAFT_PAGE: usize = 11;
-const PAGES: usize = AIRCRAFT_PAGE + 1;
+const CHARACTER: usize = 12;
+const PAGES: usize = CHARACTER + 1;
 
 /// The weather types VIper's World > Weather page offers: the names this game's code and weather data use, with the
 /// joaat hash of each (VIper's `viper-layout` `WEATHER_NAMES`).
@@ -141,12 +143,49 @@ fn by_class(items: Vec<Item>) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
     (spawn, boats, aircraft)
 }
 
-fn weapon_items() -> Vec<Item> {
+fn character_items() -> Vec<Item> {
     let mut items = vec![action(
-        "weapons.loadout",
-        "Give loadout (F6)",
-        "The weapons set in ghst-trainer.ini (or a pistol, rifles, a shotgun and an SMG), with ammo.",
+        "ped.yourself",
+        "Yourself",
+        "Back to your own character (the model you had when you first swapped).",
     )];
+    let mut seen = std::collections::HashSet::from([peds::JASON, peds::LUCIA, peds::MANDY]);
+    for (name, hash) in PINNED {
+        let id = leak(format!("ped.{hash:016x}"));
+        let help = leak(format!("Play as {name}. On foot only. Type to filter the list."));
+        items.push(Item::new(id, name, help, Kind::Action));
+    }
+    for ped in PEDS.iter().copied() {
+        if !seen.insert(ped.hash) {
+            continue;
+        }
+        let id = leak(format!("ped.{:016x}", ped.hash));
+        let help = leak(format!("{} ({}). On foot only. Type to filter the list.", ped.name, ped.model));
+        items.push(Item::new(id, ped.name, help, Kind::Action));
+    }
+    items
+}
+
+/// A Character row's model hash (`ped.` plus 16 hex digits), or `None` for Yourself or another row.
+pub fn ped_hash(id: &str) -> Option<u64> {
+    id.strip_prefix("ped.")
+        .filter(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(|h| u64::from_str_radix(h, 16).ok())
+}
+
+fn weapon_items() -> Vec<Item> {
+    let mut items = vec![
+        toggle(
+            "weapons.pickup",
+            "Give as pickups",
+            "Off: the weapon goes into your inventory. On: it is dropped as a pickup you can walk over (at your feet). Kept in ghst-trainer.ini.",
+        ),
+        action(
+            "weapons.loadout",
+            "Give loadout (F6)",
+            "The weapons set in ghst-trainer.ini (or a pistol, rifles, a shotgun and an SMG), with ammo, or as pickups if that toggle is on.",
+        ),
+    ];
     items.extend(WEAPONS.iter().map(|w| {
         let id = leak(format!("{WEAPON_PREFIX}{:08x}", w.hash));
         let help = leak(format!("{}: carry it, with 250 rounds. Left and Right turn the page.", w.group));
@@ -167,7 +206,7 @@ const fn page(id: Id, label: &'static str, help: &'static str, to: usize) -> Ite
 
 /// The pages; the first is the main menu.
 pub fn pages() -> Vec<Page> {
-    let mut pages = vec![Page { title: "", items: Vec::new() }; PAGES];
+    let mut pages = vec![Page { title: "", items: Vec::new(), searchable: false}; PAGES];
     pages[MAIN] = Page {
         title: "Main menu",
         items: vec![
@@ -177,13 +216,15 @@ pub fn pages() -> Vec<Page> {
             page("go.weapons", "Weapons", "Pick a weapon to carry.", WEAPONS_PAGE),
             page("go.world", "World", "Waypoint teleport, time, weather, slow motion.", WORLD),
             page("go.settings", "Settings", "Menu size, hotkeys, about.", SETTINGS),
-        ],
-    };
+        ], searchable: false};
     let extra = EXTRA_MODELS.get().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or_default();
     let (spawn, boats, aircraft) = by_class(vehicle_items(extra.into_iter()));
-    pages[SPAWN] = Page { title: "Spawn vehicle", items: spawn };
-    pages[BOATS_PAGE] = Page { title: "Boats", items: boats };
-    pages[AIRCRAFT_PAGE] = Page { title: "Aircraft", items: aircraft };
+    pages[SPAWN] = Page { title: "Spawn vehicle", items: spawn, searchable: false};
+    pages[BOATS_PAGE] = Page { title: "Boats", items: boats, searchable: false};
+    pages[AIRCRAFT_PAGE] = Page { title: "Aircraft", items: aircraft, searchable: false};
+    pages[SPAWN].searchable = true;
+    pages[BOATS_PAGE].searchable = true;
+    pages[AIRCRAFT_PAGE].searchable = true;
     pages[PLAYER] = Page {
         title: "Player",
         items: vec![
@@ -197,7 +238,7 @@ pub fn pages() -> Vec<Page> {
             toggle("player.proof_explosion", "Explosion-proof", "Explosions don't hurt you."),
             toggle("player.proof_fall", "No fall damage", "Falls don't hurt you."),
             toggle("player.no_ragdoll", "No ragdoll", "You stay on your feet when hit."),
-            action("player.character", "Character", "Play as another character."),
+            page("go.character", "Character", "Play as any ped in the game. Type to filter the list.", CHARACTER),
             action("player.relationship", "Relationship status", "Fix Jason & Lucia's relationship level (1-4)."),
             action("player.criminal", "Criminal status", "Fix Jason & Lucia's criminal profile (1-4)."),
             Item::new(
@@ -208,8 +249,7 @@ pub fn pages() -> Vec<Page> {
             ),
             action("player.clear_wanted", "Clear wanted level", "Lose the police at once. Hotkey Shift+F5 (VIper: F7)."),
             toggle("player.never_wanted", "Never wanted", "The police never come after you. Hotkey Shift+F6 (VIper: F8)."),
-        ],
-    };
+        ], searchable: false};
     pages[VEHICLE] = Page {
         title: "Vehicle",
         items: vec![
@@ -219,9 +259,8 @@ pub fn pages() -> Vec<Page> {
             toggle("vehicle.god", "Invincible vehicle", "The vehicle you're in takes no damage."),
             toggle("vehicle.engine", "Engine", "Starts or stops the engine; a stopped engine stays off."),
             toggle("vehicle.power", "More power", "Half again the top speed and pull."),
-        ],
-    };
-    pages[WEAPONS_PAGE] = Page { title: "Weapons", items: weapon_items() };
+        ], searchable: false};
+    pages[WEAPONS_PAGE] = Page { title: "Weapons", items: weapon_items(), searchable: true };
     let mut world = vec![action("world.waypoint", "Teleport to waypoint", "Takes you to the waypoint on your map.")];
     for (id, label, hour) in TIMES {
         world.push(action(id, label, leak(format!("The time of day to {hour}:00."))));
@@ -241,15 +280,14 @@ pub fn pages() -> Vec<Page> {
         action("world.prop", "Spawn prop (F11)", "A prop on the ground ahead of you."),
         action("world.look", "What am I looking at (Shift+F12)", "What lies straight ahead of you."),
     ]);
-    pages[WORLD] = Page { title: "World", items: world };
+    pages[WORLD] = Page { title: "World", items: world, searchable: false};
     pages[WEATHER] = Page {
         title: "Weather",
         items: vec![
             Item::new("weather.type", "Weather", "Pick the weather; it stays until Natural.", Kind::Choice(&WEATHER_LABELS)),
             action("weather.natural", "Natural", "The weather follows its own cycle again."),
             toggle("weather.freeze", "Freeze weather", "The weather does not change."),
-        ],
-    };
+        ], searchable: false};
     pages[TIME] = Page {
         title: "Time of day",
         items: vec![
@@ -262,15 +300,18 @@ pub fn pages() -> Vec<Page> {
             action("time.forward", "Hour forward", "One hour on."),
             action("time.back", "Hour back", "One hour back."),
             toggle("time.system", "Sync with system", "The time of day follows the PC's clock."),
-        ],
-    };
+        ], searchable: false};
     pages[TELEPORT] = Page {
         title: "Teleport",
         items: vec![
             action("teleport.save", "Save position", "Remember where you are."),
             action("teleport.load", "Saved position", "Back to the remembered place."),
             action("teleport.forward", "Forward 10 m", "A short hop forward."),
-        ],
+        ], searchable: false};
+    pages[CHARACTER] = Page {
+        title: "Character",
+        items: character_items(),
+        searchable: true,
     };
     pages[SETTINGS] = Page {
         title: "Settings",
@@ -283,8 +324,7 @@ pub fn pages() -> Vec<Page> {
             ),
             action("settings.hotkeys", "Hotkeys", "The keys in use (change them in ghst-trainer.ini beside the DLL)."),
             action("settings.about", "About", "What this menu is."),
-        ],
-    };
+        ], searchable: false};
     pages
 }
 
@@ -399,8 +439,25 @@ mod tests {
                 "Skip cutscene"
             ]
         );
-        assert_eq!(p[WEAPONS_PAGE].items.len(), 1 + WEAPONS.len());
+        assert_eq!(p[WEAPONS_PAGE].items.len(), 2 + WEAPONS.len());
         assert_eq!(p[SPAWN].items.len() - 2 + p[BOATS_PAGE].items.len() + p[AIRCRAFT_PAGE].items.len(), VEHICLES.len());
+    }
+
+    #[test]
+    fn the_character_page_lists_vipers_three_then_every_ped() {
+        let p = pages();
+        let items = &p[CHARACTER].items;
+        assert_eq!(items[0].id, "ped.yourself");
+        assert_eq!(items[1].label, "Jason");
+        assert_eq!(ped_hash(items[1].id), Some(peds::JASON));
+        assert_eq!(items[2].label, "Lucia");
+        assert_eq!(items[3].label, "Mandy");
+        assert_eq!(items.len(), 1 + PEDS.len(), "Yourself + every catalog ped, Jason/Lucia/Mandy not repeated");
+        assert!(p[CHARACTER].searchable);
+        assert!(p[SPAWN].searchable && p[WEAPONS_PAGE].searchable);
+        assert!(!p[PLAYER].searchable);
+        let hashes: Vec<_> = items.iter().filter_map(|i| ped_hash(i.id)).collect();
+        assert_eq!(hashes.len(), hashes.iter().collect::<std::collections::HashSet<_>>().len());
     }
 
     #[test]

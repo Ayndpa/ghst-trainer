@@ -33,7 +33,9 @@ pub mod gdi;
 pub mod input;
 pub mod knobs;
 pub mod model;
+pub mod peds;
 pub mod paint;
+pub mod theme;
 #[cfg(windows)]
 mod poll;
 pub mod tree;

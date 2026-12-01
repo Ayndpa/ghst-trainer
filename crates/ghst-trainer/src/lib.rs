@@ -82,6 +82,7 @@ mod dll {
         };
         log(&format!("hotkeys: F4 menu; {}", config.keys.describe()));
         leonida_menu::hotkeys::configure(config.keys.clone());
+        leonida_menu::config::apply(&config, file);
         game_actions::configure(config);
     }
 

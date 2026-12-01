@@ -12,42 +12,39 @@
 
 use crate::font::{Atlas, Face, FontSource};
 use crate::model::{Right, View};
+use crate::theme::{Colour, Theme};
 
-/// Sizes at a 1080-line picture, in pixels.
-pub const LEFT: f32 = 28.0;
-pub const TOP: f32 = 28.0;
-const WIDTH: f32 = 432.0;
-const HEADER: f32 = 108.0;
-const SUBTITLE: f32 = 34.0;
-const ROW: f32 = 36.0;
-const ARROWS: f32 = 28.0;
-const GAP: f32 = 4.0;
-const LINE: f32 = 3.0;
-const PAD: f32 = 10.0;
-const TITLE_PX: f32 = 56.0;
-const BODY_PX: f32 = 20.0;
-const CAPTION_PX: f32 = 18.0;
-/// Lines of help at most.
-const HELP_LINES: usize = 3;
+/// Sizes at a 1080-line picture, in pixels. From [`Theme::CURRENT`].
+pub const LEFT: f32 = Theme::CURRENT.left;
+pub const TOP: f32 = Theme::CURRENT.top;
+const T: Theme = Theme::CURRENT;
+const WIDTH: f32 = T.width;
+const HEADER: f32 = T.header;
+const SUBTITLE: f32 = T.subtitle;
+const ROW: f32 = T.row;
+const ARROWS: f32 = T.arrows;
+const GAP: f32 = T.gap;
+const LINE: f32 = T.line;
+const PAD: f32 = T.pad;
+const TITLE_PX: f32 = T.title_px;
+const BODY_PX: f32 = T.body_px;
+const CAPTION_PX: f32 = T.caption_px;
+const HELP_LINES: usize = T.help_lines;
 
-/// Straight RGBA.
-pub(crate) type Colour = [u8; 4];
-
-const BANNER_TOP: Colour = [124, 58, 237, 255];
-const BANNER_BOTTOM: Colour = [40, 12, 92, 255];
-const BAR: Colour = [8, 6, 14, 235];
-const CAPTION: Colour = [192, 162, 255, 255];
-const WHITE: Colour = [255, 255, 255, 255];
-const ROW_DARK: Colour = [14, 12, 20, 205];
-const ROW_SELECTED: Colour = [109, 40, 217, 240];
-const TEXT_SELECTED: Colour = [255, 255, 255, 255];
-const DIM_ON_DARK: Colour = [120, 112, 138, 255];
-const DIM_ON_SELECTED: Colour = [200, 184, 232, 255];
-const TOGGLE_ON: Colour = [168, 120, 255, 255];
-const HELP_BOX: Colour = [8, 6, 14, 205];
-/// The selected row's lighter left edge.
-const ACCENT: Colour = [196, 170, 255, 255];
-const WARN: Colour = [255, 192, 84, 255];
+const BANNER_TOP: Colour = T.banner_top;
+const BANNER_BOTTOM: Colour = T.banner_bottom;
+const BAR: Colour = T.bar;
+const CAPTION: Colour = T.caption;
+const WHITE: Colour = T.white;
+const ROW_DARK: Colour = T.row_dark;
+const ROW_SELECTED: Colour = T.row_selected;
+const TEXT_SELECTED: Colour = T.text_selected;
+const DIM_ON_DARK: Colour = T.dim_on_dark;
+const DIM_ON_SELECTED: Colour = T.dim_on_selected;
+const TOGGLE_ON: Colour = T.toggle_on;
+const HELP_BOX: Colour = T.help_box;
+const ACCENT: Colour = T.accent;
+const WARN: Colour = T.warn;
 
 /// The faces at one scale.
 pub struct Fonts {
@@ -320,6 +317,11 @@ pub fn paint(view: &View, fonts: &Fonts) -> Layers {
         c.fill(0, header, width, rows_top, BAR);
         let by = baseline(&fonts.bold, header, subtitle);
         c.text(&fonts.bold, pad, by, &view.caption, CAPTION);
+        if let Some(q) = &view.search {
+            let shown = if q.is_empty() { "  type to filter".to_owned() } else { format!("  {q}_") };
+            let x = pad + fonts.bold.measure(&view.caption);
+            c.text(&fonts.bold, x, by, &shown, DIM_ON_DARK);
+        }
         let cw = fonts.bold.measure(&view.counter);
         c.text(&fonts.bold, width - pad - cw, by, &view.counter, WHITE);
 
@@ -462,6 +464,7 @@ mod tests {
             depth: 0,
             page: 0,
             scroll: 0,
+            search: None,
         }
     }
 

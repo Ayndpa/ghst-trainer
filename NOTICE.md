@@ -46,10 +46,16 @@ public-domain algorithm, written here from its definition.
 ## modpapi/scripthook-vi native database, CC BY 4.0
 
 `crates/leonida-menu/src/catalog.rs` (the vehicle and weapon lists) is generated from its `names/vehicles.tsv` and
-`names/weapons.tsv` (build 1794606036, Xbox 1.0.2.1), changed as its header says. The native hashes in
+`names/weapons.tsv` (build 1794606036, Xbox 1.0.2.1), changed as its header says. `crates/leonida-menu/src/peds.rs`
+is generated from `names/ped_models.tsv` of the same build (props and animation names dropped; hashes are the
+table's `mm3_lo64`). The native hashes in
 `game_actions.rs` (PLAYER_PED_ID, SET_ENTITY_INVINCIBLE, SET_ENTITY_COORDS,
-GET_ENTITY_COORDS, CLEAR_PLAYER_WANTED_LEVEL, and IS_WAYPOINT_ACTIVE in `game_actions/ground.rs`) and what their arguments are come from modpapi/scripthook-vi's
-native database (Creative Commons Attribution 4.0), as cited in Mandy.
+GET_ENTITY_COORDS, CLEAR_PLAYER_WANTED_LEVEL, and IS_WAYPOINT_ACTIVE in `game_actions/ground.rs`) and the model and
+pickup path (`REQUEST_MODEL`, `HAS_MODEL_LOADED`, `SET_PLAYER_MODEL`, `SET_MODEL_AS_NO_LONGER_NEEDED`,
+`GET_ENTITY_MODEL`, `IS_PED_IN_ANY_VEHICLE`, `GET_ENTITY_HEADING`, `SET_ENTITY_HEADING`, `SET_CURRENT_PED_WEAPON`;
+`DROP_PED_WEAPON` is VIper's hash) and what their arguments are come from modpapi/scripthook-vi's
+native database (Creative Commons Attribution 4.0), as cited in Mandy, except `DROP_PED_WEAPON`, which is from
+VIper's `viper-layout`.
 
 ## KillianG/gta6-mod-sdk, MIT
 
