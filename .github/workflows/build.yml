@@ -26,19 +26,19 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Build the DLL
-        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p leonida-trainer
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p ghst-trainer
 
       - name: Collect
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/leonida_trainer.dll package/leonida-trainer.dll
-          Copy-Item README.md, LICENSE, NOTICE.md, leonida-trainer-vehicles.example.txt package/
-          Get-FileHash package/leonida-trainer.dll -Algorithm SHA256 | Format-List
+          Copy-Item target/x86_64-pc-windows-msvc/release/ghst_trainer.dll package/ghst-trainer.dll
+          Copy-Item README.md, LICENSE, NOTICE.md, ghst-trainer.example.ini, ghst-trainer-vehicles.example.txt package/
+          Get-FileHash package/ghst-trainer.dll -Algorithm SHA256 | Format-List
 
       - uses: actions/upload-artifact@v4
         with:
-          name: leonida-trainer
+          name: ghst-trainer
           path: package/
           if-no-files-found: error
 
@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: leonida-trainer
+          name: ghst-trainer
           path: package
 
       - name: Attach the DLL to the release
@@ -59,7 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd package
-          zip -r "../leonida-trainer-${GITHUB_REF_NAME}.zip" .
+          zip -r "../ghst-trainer-${GITHUB_REF_NAME}.zip" .
           cd ..
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes \
-            package/leonida-trainer.dll "leonida-trainer-${GITHUB_REF_NAME}.zip"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "GHST Trainer $GITHUB_REF_NAME" --generate-notes \
+            package/ghst-trainer.dll "ghst-trainer-${GITHUB_REF_NAME}.zip"
