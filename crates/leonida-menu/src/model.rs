@@ -29,15 +29,34 @@ pub enum Kind {
     Header,
 }
 
-/// A star after a row's label: what is new in this release. Cleared by setting every item back to `None`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Badge {
-    #[default]
-    None,
+/// The stars after a row's label: what is new or still open in this release. Any of the four can combine; a row
+/// with none has no star. Cleared by setting every item back to [`Badge::NONE`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Badge(u8);
+
+impl Badge {
+    pub const NONE: Badge = Badge(0);
     /// Green: new, and what it calls was checked (a native of the game's table, or a unit test).
-    New,
-    /// Orange: new or fixed, and it needs testing in the game.
-    NewTest,
+    pub const NEW: Badge = Badge(1);
+    /// Orange: new or changed, and it needs testing in the game.
+    pub const TEST: Badge = Badge(2);
+    /// Red: broken (it failed or crashed in the game).
+    pub const BROKEN: Badge = Badge(4);
+    /// Grey: pending, waiting on something (a disabled row awaiting verification, or a feature not built yet).
+    pub const PENDING: Badge = Badge(8);
+
+    /// Both sets of stars.
+    pub const fn with(self, other: Badge) -> Badge {
+        Badge(self.0 | other.0)
+    }
+
+    pub const fn has(self, other: Badge) -> bool {
+        self.0 & other.0 == other.0 && other.0 != 0
+    }
+
+    pub const fn is_none(self) -> bool {
+        self.0 == 0
+    }
 }
 
 /// One line of a page.
@@ -68,7 +87,7 @@ impl Item {
             header: false,
             pinned: false,
             hide_when_searching: false,
-            badge: Badge::None,
+            badge: Badge::NONE,
         }
     }
 
@@ -81,7 +100,7 @@ impl Item {
             header: true,
             pinned: false,
             hide_when_searching: false,
-            badge: Badge::None,
+            badge: Badge::NONE,
         }
     }
 
@@ -92,13 +111,25 @@ impl Item {
 
     /// A green star: new, checked.
     pub const fn new_ok(mut self) -> Item {
-        self.badge = Badge::New;
+        self.badge = self.badge.with(Badge::NEW);
         self
     }
 
-    /// An orange star: new or fixed, test it in the game.
+    /// An orange star: new or changed, test it in the game.
     pub const fn new_test(mut self) -> Item {
-        self.badge = Badge::NewTest;
+        self.badge = self.badge.with(Badge::TEST);
+        self
+    }
+
+    /// A red star: broken in the game.
+    pub const fn broken(mut self) -> Item {
+        self.badge = self.badge.with(Badge::BROKEN);
+        self
+    }
+
+    /// A grey star: pending (disabled until it can be verified, or not built yet).
+    pub const fn pending(mut self) -> Item {
+        self.badge = self.badge.with(Badge::PENDING);
         self
     }
 
@@ -234,7 +265,7 @@ pub struct SearchView {
 pub struct TabView {
     pub name: &'static str,
     pub enabled: bool,
-    /// The strongest star on the tab's page or the pages it opens.
+    /// Every star on the tab's page or the pages it opens.
     pub badge: Badge,
 }
 
@@ -625,9 +656,9 @@ impl Menu {
     }
 
     /// The selected item, if the (filtered) page has any.
-    /// The strongest star on `page` and on the sub pages its rows open (one level down).
+    /// Every star on `page` and on the sub pages its rows open (one level down).
     fn page_badge(&self, page: &Page) -> Badge {
-        let own = page.items.iter().map(|i| i.badge).max().unwrap_or_default();
+        let own = page.items.iter().fold(Badge::NONE, |b, i| b.with(i.badge));
         let below = page
             .items
             .iter()
@@ -639,9 +670,8 @@ impl Menu {
                 }
             })
             .flat_map(|p| p.items.iter().map(|i| i.badge))
-            .max()
-            .unwrap_or_default();
-        own.max(below)
+            .fold(Badge::NONE, Badge::with);
+        own.with(below)
     }
 
     pub fn selected(&self) -> Option<&Item> {
@@ -1109,6 +1139,23 @@ fn right(item: &Item, value: Value) -> Right {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stars_combine_and_a_page_shows_every_star_below_it() {
+        let b = Badge::NEW.with(Badge::PENDING);
+        assert!(b.has(Badge::NEW) && b.has(Badge::PENDING));
+        assert!(!b.has(Badge::TEST) && !b.has(Badge::BROKEN));
+        assert!(Badge::NONE.is_none() && !b.is_none());
+        assert!(!Badge::NONE.has(Badge::NONE));
+        let item = Item::new("x", "X", "", Kind::Action)
+            .new_ok()
+            .new_test()
+            .broken()
+            .pending();
+        for star in [Badge::NEW, Badge::TEST, Badge::BROKEN, Badge::PENDING] {
+            assert!(item.badge.has(star));
+        }
+    }
     use std::collections::HashMap;
 
     /// Values in a map; ids starting with `x` are not available.

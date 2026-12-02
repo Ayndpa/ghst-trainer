@@ -85,6 +85,10 @@ pub const MONEY_AMOUNTS: [(&str, i64); 4] = [
     ("$1,000,000", 1_000_000),
     ("$10,000,000", 10_000_000),
 ];
+/// Help of the neon rows, which are dimmed: the game's native table has no neon enable or colour native.
+const NEON_WHY: &str = "Dimmed until verified: this game's native table (NativeDB 1.0.2.1) has no native to turn a neon zone on or to set a neon colour (only SUPPRESS_NEONS_ON_VEHICLE, which hides neons). Front, sides and rear need three such natives.";
+/// Help of the light colour row, dimmed after v0.4.2's crash.
+const LIGHT_WHY: &str = "Dimmed: it set the headlight colour (not neon) through an unverified native, and the game crashed after the fifth change in v0.4.2.";
 const MONEY_LABELS: [&str; 4] = ["$10,000", "$100,000", "$1,000,000", "$10,000,000"];
 /// gta6master's attribute names (`src/app.cpp:528`), in its order.
 pub const ATTRIBUTE_LABELS: [&str; 4] = ["Health", "Stamina", "Melee", "Focus"];
@@ -393,7 +397,7 @@ pub fn pages() -> Vec<Page> {
         "Player",
         vec![
             action("player.heal", "Heal", "Full health and vitals (the game's natives; the health cheat if they did not fill it).").new_test(),
-            toggle("player.god", "Invincible", "You take no damage from anything. Hotkey Shift+F10 (VIper: F9)."),
+            toggle("player.god", "God mode", "You take no damage from anything. Hotkey Shift+F10 (VIper: F9).").new_test(),
             toggle("player.ammo", "Infinite ammo", "No reloading, and ammo never runs out.").new_test(),
             toggle("player.stamina", "Infinite stamina", "Sprint and swim without tiring."),
             toggle("player.fast_run", "Fast run", "Sprint half again as fast.").new_test(),
@@ -687,8 +691,9 @@ pub fn pages() -> Vec<Page> {
             action(
                 "settings.badges",
                 "Stars",
-                "Green star = new in v0.4.0 and checked. Orange star = new or fixed: test it in the game.",
-            ),
+                "Green = new and checked. Orange = new or changed: test it in the game. Red = broken. Grey = pending (waiting on something). They can combine.",
+            )
+            .new_test(),
             action("settings.about", "About", "What this menu is."),
         ],
         searchable: false,
@@ -753,19 +758,15 @@ pub fn pages() -> Vec<Page> {
             .new_test(),
             action("custom.random", "Random custom", "").new_test(),
             action("custom.stock", "Stock", "").new_test(),
-            toggle(
-                "more.neon",
-                "Neon",
-                "Neon underglow on or off (if the vehicle has it fitted).",
-            )
-            .new_test(),
-            Item::new(
-                "more.light_colour",
-                "Light colour",
-                "Tints the vehicle's lights.",
-                Kind::Choice(&PALETTE_LABELS),
-            )
-            .new_test(),
+            toggle("custom.neon_front", "Neon front", NEON_WHY).new_ok().pending(),
+            toggle("custom.neon_sides", "Neon sides", NEON_WHY).new_ok().pending(),
+            toggle("custom.neon_rear", "Neon rear", NEON_WHY).new_ok().pending(),
+            Item::new("custom.neon_colour", "Neon colour", NEON_WHY, Kind::Choice(&PALETTE_LABELS))
+                .new_ok()
+                .pending(),
+            Item::new("custom.light_colour", "Light colour", LIGHT_WHY, Kind::Choice(&PALETTE_LABELS))
+                .broken()
+                .pending(),
             Item::new("custom.tint", "Window tint", "", Kind::Choice(&TINT_LABELS)).new_test(),
         ],
         searchable: false,
@@ -830,9 +831,9 @@ pub fn pages() -> Vec<Page> {
     pages[MONEY] = Page {
         title: "Money",
         items: vec![
-            Item::new("money.amount", "Amount", "How much Add money adds (in batches of at most $100,000, each checked).", Kind::Choice(&MONEY_LABELS)).new_test(),
+            Item::new("money.amount", "Amount", "How much Add money or Set cash adds (Add money: batches of at most $100,000, each checked).", Kind::Choice(&MONEY_LABELS)).new_test(),
             action("money.give", "Add money (ONLINE/RISKY)", "Story wallet through the game's inventory reward (gta6master's way), up to the game's $20,000 cash limit. Off unless money = yes under [risky] in ghst-trainer.ini; every step is logged. Single player only.").new_test(),
-            action("money.set", "Set cash past $20,000 (RISKY)", "BACK UP YOUR SAVE FIRST. Writes the cash amount itself (KillianG's way): adds Amount, up to $2,000,000. The game may reset or refuse cash over $20,000 (not tried in game yet); GHST reads it back 5 s later. Off unless money = yes; story mode only (Jason or Lucia); every step is logged.").new_test(),
+            action("money.set", "Set cash past $20,000 (RISKY)", "BACK UP YOUR SAVE FIRST. Writes the cash amount itself (KillianG's way): adds Amount, up to $2,000,000. The game may reset or refuse cash over $20,000 (not tried in game yet); GHST reads it back 5 s later. Off unless money = yes; story mode only (Jason or Lucia); every step is logged.").new_ok().new_test(),
         ],
         searchable: false,
         tab: false,
@@ -925,7 +926,7 @@ impl Backend for Leonida {
                 }));
             }
             ("settings.badges", _) => {
-                return Ok(Some("Green star: new in v0.4.0 and checked. Orange star: new or fixed, test it in the game.".into()));
+                return Ok(Some("Stars: green = new and checked, orange = new or changed (test it in the game), red = broken, grey = pending (waiting on something). They can combine.".into()));
             }
             ("settings.hotkeys", _) => {
                 return Ok(Some(format!(
@@ -967,6 +968,58 @@ impl Backend for Leonida {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_neon_rows_are_three_zones_and_a_colour_all_starred_new_and_pending() {
+        use crate::model::Badge;
+        let p = pages();
+        let find = |id: &str| {
+            p.iter()
+                .flat_map(|p| p.items.iter())
+                .find(|i| i.id == id)
+                .unwrap()
+        };
+        for (id, label) in [
+            ("custom.neon_front", "Neon front"),
+            ("custom.neon_sides", "Neon sides"),
+            ("custom.neon_rear", "Neon rear"),
+            ("custom.neon_colour", "Neon colour"),
+        ] {
+            let item = find(id);
+            assert_eq!(item.label, label);
+            assert!(
+                item.badge.has(Badge::NEW) && item.badge.has(Badge::PENDING),
+                "{id}"
+            );
+        }
+        let light = find("custom.light_colour");
+        assert!(light.badge.has(Badge::BROKEN) && light.badge.has(Badge::PENDING));
+        let ids: Vec<_> = p
+            .iter()
+            .flat_map(|p| p.items.iter())
+            .map(|i| i.id)
+            .collect();
+        assert!(!ids.contains(&"more.neon") && !ids.contains(&"more.light_colour"));
+    }
+
+    #[test]
+    fn god_mode_is_the_new_name_of_invincibility_and_set_cash_has_both_stars() {
+        use crate::model::Badge;
+        let p = pages();
+        let find = |id: &str| {
+            p.iter()
+                .flat_map(|p| p.items.iter())
+                .find(|i| i.id == id)
+                .unwrap()
+        };
+        let god = find("player.god");
+        assert_eq!(god.label, "God mode");
+        assert!(god.badge.has(Badge::TEST));
+        let set = find("money.set");
+        assert!(set.badge.has(Badge::NEW) && set.badge.has(Badge::TEST));
+        assert!(find("money.give").badge.has(Badge::TEST));
+        assert!(find("settings.badges").help.contains("Grey = pending"));
+    }
     use crate::actions::NotYet;
     use crate::model::{Input, Menu};
 
@@ -1009,7 +1062,7 @@ mod tests {
             labels(PLAYER)[..13],
             [
                 "Heal",
-                "Invincible",
+                "God mode",
                 "Infinite ammo",
                 "Infinite stamina",
                 "Fast run",

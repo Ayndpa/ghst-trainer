@@ -518,18 +518,6 @@ impl N {
         hash: 0x04D2_1127_C5AD_3A60,
         slots: 4,
     };
-    /// natives-1794606036.json:1301 (inferred-medium, entity, bool)
-    pub const SUPPRESS_NEONS_ON_VEHICLE: N = N {
-        name: "SUPPRESS_NEONS_ON_VEHICLE",
-        hash: 0x2D33_01DF_FC5A_2B99,
-        slots: 3,
-    };
-    /// natives-1794606036.json:6690 (guide, entity, int, int, int)
-    pub const SET_LIGHTS_COLOR_FOR_ENTITY: N = N {
-        name: "_SET_LIGHTS_COLOR_FOR_ENTITY",
-        hash: 0x9DD6_90B6_913D_5986,
-        slots: 5,
-    };
     /// natives-1794606036.json:1280 (corroborated, any, int): a stat id by pointer, a value.
     pub const STAT_ID_SET_INT: N = N {
         name: "STAT_ID_SET_INT",

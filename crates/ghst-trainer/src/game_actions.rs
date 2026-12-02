@@ -1348,7 +1348,9 @@ fn available(id: &str) -> Option<Result<(), String>> {
         );
     }
     if more::no_native(id) {
-        return Some(Err(more::NO_NATIVE.to_owned()));
+        return Some(Err(more::no_native_why(id)
+            .unwrap_or(more::NO_NATIVE)
+            .to_owned()));
     }
     if let Some(m) = more::feat(id) {
         return Some(
@@ -1477,7 +1479,9 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         return Some(Ok(Some(format!("Asked the title: {id}."))));
     }
     if more::no_native(id) {
-        return Some(Err(more::NO_NATIVE.to_owned()));
+        return Some(Err(more::no_native_why(id)
+            .unwrap_or(more::NO_NATIVE)
+            .to_owned()));
     }
     if let Some(m) = more::feat(id) {
         return Some(more::ask(m, value).map(|_| {
