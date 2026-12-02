@@ -1,11 +1,12 @@
-//! GHST Trainer: VIper's trainer menu, on Mandy's F4 trainer, as a drop-in DLL for VIctory-NVIDIA. VIctory loads every DLL in
-//! `%LOCALAPPDATA%\victory\mods` before the title runs (`apps/victory/src/play.rs`, `load_mods`); this one, on
-//! load:
+//! GHST Trainer: VIper's trainer menu, on Mandy's F4 trainer, as a drop-in DLL for VIctory-NVIDIA and Darner (its
+//! renamed successor). Both load every DLL in their mods folder (`%LOCALAPPDATA%\darner\mods`, or
+//! `%LOCALAPPDATA%\victory\mods`) before the title runs (`apps/{darner,victory}/src/play.rs`, `load_mods`); this
+//! one, on load:
 //!
 //! 1. starts its log, `ghst-trainer.log` beside the DLL ([`log`]);
 //! 2. reads `ghst-trainer.ini` (hotkeys, F5's vehicle, F6's weapons) and keeps the menu's keys and pad buttons
 //!    from the title while it is open ([`keys`]);
-//! 3. waits for VIctory to map the title and then finds and hooks the title's code ([`hook`],
+//! 3. waits for the loader to map the title and then finds and hooks the title's code ([`hook`],
 //!    [`game_actions`]);
 //! 4. starts the menu's thread (`leonida_menu`) and the window it is shown in ([`overlay`]).
 //!
@@ -99,10 +100,15 @@ mod dll {
         let Some(dir) = folder(module) else { return };
         crate::log::init(&dir.join(crate::log::FILE_NAME));
         knobs::provide_log(crate::log::line);
+        let host = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "an unknown program".into());
         log(&format!(
-            "ghst-trainer {} loaded from {}",
+            "ghst-trainer {} loaded from {} into {host} ({})",
             env!("CARGO_PKG_VERSION"),
-            dir.display()
+            dir.display(),
+            hook::host_loader(&host)
         ));
         if !leonida_menu::enabled() {
             log("VICTORY_TRAINER=0: off; nothing of the title or of VIctory is changed");

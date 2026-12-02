@@ -1,13 +1,46 @@
-//! Where the trainer meets the title: a DLL-load notification for VIctory's images (it maps the game's executable,
-//! then the title's DLLs, each as `victory-image-<hash>.dll` with `LoadLibraryExW` and `IMAGE_FILE_DLL` set,
-//! `crates/victory-loader/src/{prepare,windows}.rs`, after the mods folder's DLLs are loaded and before any title
-//! code runs), the list of loaded modules the watchdog looks through, and the one change made to the game's code:
-//! its call of the cheat input function sent through a jump near the image to `game_actions::frame_hook`.
+//! Where the trainer meets the title: a DLL-load notification for the loader's images (VIctory and Darner, its
+//! renamed successor, map the game's executable, then the title's DLLs, each as `victory-image-<hash>.dll` or
+//! `darner-image-<hash>.dll` with `LoadLibraryExW` and `IMAGE_FILE_DLL` set, `crates/{victory,darner}-loader/src/
+//! {prepare,windows}.rs`, after the mods folder's DLLs are loaded and before any title code runs), the list of
+//! loaded modules the watchdog looks through, and the one change made to the game's code: its call of the cheat
+//! input function sent through a jump near the image to `game_actions::frame_hook`.
 
-/// Whether a module's file name is VIctory's mapping of the title (`victory-image-<hash>[-p<hash>].dll`).
-pub fn is_title_image(name: &str) -> bool {
+/// The loaders whose mapped copies of the title GHST knows: the file-name prefix and the loader's name.
+/// Darner (`darner-loader/src/prepare.rs`, `PreparedImage::file_name`) names them `darner-image-<16 hex>.dll` or
+/// `darner-image-<16 hex>-p<8 hex>.dll`; VIctory (`victory-loader/src/prepare.rs`) the same with `victory-image-`.
+const LOADERS: [(&str, &str); 2] = [("darner-image-", "Darner"), ("victory-image-", "VIctory")];
+
+/// Which loader mapped a module, by its file name (`<loader>-image-<hash>[-p<hash>].dll`); `None` for any other
+/// module.
+pub fn title_image_loader(name: &str) -> Option<&'static str> {
     let name = name.to_ascii_lowercase();
-    name.starts_with("victory-image-") && name.ends_with(".dll")
+    let stem = name.strip_suffix(".dll")?;
+    LOADERS.iter().find_map(|(prefix, loader)| {
+        let hash = stem.strip_prefix(prefix)?;
+        let hex = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let named = match hash.split_once("-p") {
+            Some((hash, patches)) => hex(hash) && hex(patches),
+            None => hex(hash),
+        };
+        named.then_some(*loader)
+    })
+}
+
+/// Which loader the host program is, by its file name: what the log's first line says about the run.
+pub fn host_loader(exe: &str) -> &'static str {
+    let exe = exe.to_ascii_lowercase();
+    if exe.starts_with("darner") {
+        "Darner: it maps the title as darner-image-*.dll"
+    } else if exe.starts_with("victory") {
+        "VIctory: it maps the title as victory-image-*.dll"
+    } else {
+        "not Darner or VIctory by its name; the title is looked for as darner-image-*.dll or victory-image-*.dll"
+    }
+}
+
+/// Whether a module's file name is a loader's mapping of the title ([`title_image_loader`]).
+pub fn is_title_image(name: &str) -> bool {
+    title_image_loader(name).is_some()
 }
 
 /// Addresses to try for memory within a `call rel32`'s reach of `at`: 1 MiB steps, nearest first, both sides,
@@ -92,13 +125,15 @@ mod imp {
                 "the DLL-load notification could not be registered ({status:#x})"
             ));
         } else {
-            log("waiting for VIctory to map the title");
+            log(
+                "init: waiting for the loader to map the title (darner-image-*.dll from Darner, victory-image-*.dll from VIctory)",
+            );
         }
     }
 
     /// The loader's notification, under its lock. For any other DLL it compares the name and returns. For an image of
-    /// VIctory's it hands it to `game_actions::offer_image`, which redirects the game's one call before
-    /// `LoadLibraryExW` returns to VIctory (so before any game code runs) and leaves every scan to a thread of ours.
+    /// Darner's or VIctory's it hands it to `game_actions::offer_image`, which redirects the game's one call before
+    /// `LoadLibraryExW` returns to the loader (so before any game code runs) and leaves every scan to a thread of ours.
     unsafe extern "system" fn loaded(reason: u32, data: *const Loaded, _: *mut c_void) {
         if reason != LDR_DLL_NOTIFICATION_REASON_LOADED || data.is_null() {
             return;
@@ -116,7 +151,7 @@ mod imp {
         if !super::is_title_image(&name) {
             return;
         }
-        // SAFETY: an image of VIctory's, just mapped; VIctory never unloads it.
+        // SAFETY: an image of the loader's, just mapped; Darner and VIctory never unload it.
         if catch_unwind(AssertUnwindSafe(|| unsafe {
             game_actions::offer_image(data.base as usize, &name, true)
         }))
@@ -287,6 +322,48 @@ mod tests {
         assert!(!is_title_image("victory.exe"));
         assert!(!is_title_image("ghst-trainer.dll"));
         assert!(!is_title_image("victory-image-0123.exe"));
+    }
+
+    #[test]
+    fn the_host_program_names_its_loader() {
+        assert!(host_loader("darner.exe").starts_with("Darner"));
+        assert!(host_loader("Darner.EXE").starts_with("Darner"));
+        assert!(host_loader("victory.exe").starts_with("VIctory"));
+        assert!(host_loader("launcher.exe").starts_with("not Darner or VIctory"));
+    }
+
+    #[test]
+    fn darners_images_are_the_titles_too_and_say_whose_they_are() {
+        assert_eq!(
+            title_image_loader("darner-image-0123456789abcdef.dll"),
+            Some("Darner")
+        );
+        assert_eq!(
+            title_image_loader("darner-image-0123456789abcdef-p0a1b2c3d.dll"),
+            Some("Darner")
+        );
+        assert_eq!(
+            title_image_loader("Darner-Image-0123456789ABCDEF-P0A1B2C3D.DLL"),
+            Some("Darner")
+        );
+        assert_eq!(
+            title_image_loader("victory-image-0123456789abcdef-p01234567.dll"),
+            Some("VIctory")
+        );
+        for other in [
+            "darner.exe",
+            "darner-image-0123456789abcdef.exe",
+            "darner-image-.dll",
+            "darner-image-0123-p.dll",
+            "darner-image-xyz.dll",
+            "darner-hle.dll",
+            "darner-image-0123456789abcdef.dll.bak",
+            "my-darner-image-0123456789abcdef.dll",
+            "ghst-trainer.dll",
+            "game_scarlett_master.exe",
+        ] {
+            assert_eq!(title_image_loader(other), None, "{other}");
+        }
     }
 
     #[test]

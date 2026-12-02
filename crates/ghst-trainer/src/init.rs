@@ -2,6 +2,9 @@
 //! machine, platform-free so it is tested anywhere. `game_actions` keeps one behind a lock and moves it on from
 //! the DLL-load notification, its watchdog thread and its scan thread.
 //!
+//! The menu names the step that is missing (1 the loader's image, 2 the hook, 3 the scan; `game_actions` adds 4,
+//! the game's update through the hook, and the player in the world).
+//!
 //! ```text
 //! Waiting --image--> Hooked --scan ok--> Ready
 //!    ^  \                \--scan failed--> Failed (retried every RETRY_SCAN_MS, MAX_SCANS times)
@@ -9,8 +12,8 @@
 //!    Off (switched off, or nothing can work): final
 //! ```
 
-/// The watchdog looks for VIctory's images itself this long after the DLL attached (at once on its first pass, in
-/// case the game was mapped before the trainer was loaded), then this often while nothing is hooked.
+/// The watchdog looks for Darner's or VIctory's images itself this long after the DLL attached (at once on its first
+/// pass, in case the game was mapped before the trainer was loaded), then this often while nothing is hooked.
 pub const LOOK_EVERY_MS: u64 = 2_000;
 /// A failed scan is tried again this often, this many times in all.
 pub const RETRY_SCAN_MS: u64 = 5_000;
@@ -18,7 +21,7 @@ pub const MAX_SCANS: u32 = 12;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
-    /// No image of VIctory's holds the game's cheat input function yet.
+    /// No image of the loader's holds the game's cheat input function yet.
     Waiting,
     /// The hook is in; the full scan runs (or is due again).
     Hooked,
@@ -49,8 +52,10 @@ pub struct Init {
     looked_at: Option<u64>,
     scanned_at: Option<u64>,
     pub scans: u32,
-    /// VIctory images looked at that were not the game's executable (title DLLs), for the reason shown.
+    /// The loader's images looked at that were not the game's executable (title DLLs), for the reason shown.
     pub not_the_game: Vec<String>,
+    /// Modules loaded in the process at the watchdog's last look (0 before it looked).
+    pub modules_seen: usize,
 }
 
 impl Default for Init {
@@ -61,6 +66,7 @@ impl Default for Init {
             scanned_at: None,
             scans: 0,
             not_the_game: Vec::new(),
+            modules_seen: 0,
         }
     }
 }
@@ -87,7 +93,12 @@ impl Init {
         self.looked_at = Some(now);
     }
 
-    /// An image of VIctory's that has no cheat input function: a title DLL (or another build); still waiting.
+    /// How many modules the watchdog's last look found loaded (for the reason shown while none is the title).
+    pub fn saw_modules(&mut self, count: usize) {
+        self.modules_seen = count;
+    }
+
+    /// An image of the loader's that has no cheat input function: a title DLL (or another build); still waiting.
     pub fn not_the_game(&mut self, name: &str) {
         if self.stage == Stage::Waiting && !self.not_the_game.iter().any(|n| n == name) {
             self.not_the_game.push(name.to_owned());
@@ -143,26 +154,27 @@ impl Init {
         Some(match &self.stage {
             Stage::Ready => return None,
             Stage::Waiting if self.not_the_game.is_empty() => format!(
-                "Not yet: VIctory has not mapped the game yet ({secs} s since the trainer loaded; looked again every {} s). Already playing? See ghst-trainer.log.",
+                "Not yet (step 1 of 4, the game's image): no darner-image-*.dll or victory-image-*.dll among the {} modules loaded ({secs} s since GHST loaded; looked again every {} s). Started by Darner or VIctory? See ghst-trainer.log.",
+                self.modules_seen,
                 LOOK_EVERY_MS / 1000
             ),
             Stage::Waiting => format!(
-                "Not yet: none of VIctory's {} mapped images has the game's cheat input function (another build?). Still looking; see ghst-trainer.log.",
+                "Not yet (step 2 of 4, the hook): none of the {} images the loader mapped has the game's cheat input function (another build?). Still looking; see ghst-trainer.log.",
                 self.not_the_game.len()
             ),
             Stage::Hooked => format!(
-                "Not yet: looking for the game's code (scan {} of at most {MAX_SCANS}).",
+                "Not yet (step 3 of 4, the scan): looking for the game's code (scan {} of at most {MAX_SCANS}).",
                 self.scans.max(1)
             ),
             Stage::Failed(why) if self.scans < MAX_SCANS => {
                 format!(
-                    "Not available yet: scan failed: {why} (scan {} of {MAX_SCANS}; tried again every {} s).",
+                    "Not available yet (step 3 of 4, the scan): scan failed: {why} (scan {} of {MAX_SCANS}; tried again every {} s).",
                     self.scans,
                     RETRY_SCAN_MS / 1000
                 )
             }
             Stage::Failed(why) => format!(
-                "Not available: scan failed: {why} (gave up after {MAX_SCANS} scans; see ghst-trainer.log)."
+                "Not available (step 3 of 4, the scan): scan failed: {why} (gave up after {MAX_SCANS} scans; see ghst-trainer.log)."
             ),
             Stage::Off(why) => format!("Not available: {why} (see ghst-trainer.log)."),
         })
@@ -184,9 +196,10 @@ mod tests {
         i.looked(0);
         assert_eq!(i.next(1_999), Next::Nothing);
         assert_eq!(i.next(2_000), Next::LookForImage);
+        i.saw_modules(87);
         let why = i.reason(65_000).unwrap();
         assert!(
-            why.starts_with("Not yet: VIctory has not mapped the game yet (65 s"),
+            why.starts_with("Not yet (step 1 of 4, the game's image): no darner-image-*.dll or victory-image-*.dll among the 87 modules loaded (65 s"),
             "{why}"
         );
     }
@@ -194,14 +207,14 @@ mod tests {
     #[test]
     fn title_dlls_are_noted_and_the_wait_goes_on() {
         let mut i = Init::default();
-        i.not_the_game("victory-image-aaaa.dll");
-        i.not_the_game("victory-image-aaaa.dll");
+        i.not_the_game("darner-image-aaaa.dll");
+        i.not_the_game("darner-image-aaaa.dll");
         assert_eq!(i.stage, Stage::Waiting);
         assert_eq!(i.not_the_game.len(), 1);
         assert!(
             i.reason(0)
                 .unwrap()
-                .contains("none of VIctory's 1 mapped images")
+                .contains("(step 2 of 4, the hook): none of the 1 images the loader mapped")
         );
         assert_eq!(i.next(0), Next::LookForImage);
     }
@@ -211,7 +224,11 @@ mod tests {
         let mut i = Init::default();
         assert!(i.hooked());
         assert!(!i.hooked(), "a second path changes nothing");
-        assert!(i.reason(0).unwrap().contains("looking for the game's code"));
+        assert!(
+            i.reason(0)
+                .unwrap()
+                .contains("(step 3 of 4, the scan): looking for the game's code")
+        );
         assert_eq!(i.next(0), Next::Nothing, "the scan thread has it");
         assert!(i.scan_starts(10));
         i.ready();
