@@ -44,13 +44,19 @@ mod imp {
 
     unsafe extern "system" fn key(vk: i32) -> i16 {
         // SAFETY: the function the slot held before (set before the slot was rewritten).
-        let real = unsafe { std::mem::transmute::<usize, GetAsyncKeyState>(REAL_KEY.load(Ordering::Acquire))(vk) };
+        let real = unsafe {
+            std::mem::transmute::<usize, GetAsyncKeyState>(REAL_KEY.load(Ordering::Acquire))(vk)
+        };
         super::key_state(vk, real, leonida_menu::withheld_key)
     }
 
     unsafe extern "system" fn pad(slot: u32, state: *mut XINPUT_STATE) -> u32 {
         // SAFETY: as above; the caller's arguments passed on.
-        let result = unsafe { std::mem::transmute::<usize, XInputGetState>(REAL_PAD.load(Ordering::Acquire))(slot, state) };
+        let result = unsafe {
+            std::mem::transmute::<usize, XInputGetState>(REAL_PAD.load(Ordering::Acquire))(
+                slot, state,
+            )
+        };
         if result == 0 && !state.is_null() {
             // SAFETY: the state the real function just filled.
             unsafe {
@@ -86,7 +92,11 @@ mod imp {
             return None;
         }
         // SAFETY: an aligned slot of the table, now writable.
-        let was = unsafe { (slot as *const AtomicUsize).as_ref()?.swap(to, Ordering::AcqRel) };
+        let was = unsafe {
+            (slot as *const AtomicUsize)
+                .as_ref()?
+                .swap(to, Ordering::AcqRel)
+        };
         let mut ignored = 0;
         // SAFETY: as above.
         unsafe { VirtualProtect(slot as *const _, 8, old, &mut ignored) };
@@ -98,19 +108,38 @@ mod imp {
         // SAFETY: the process's executable; null asks for it.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         // SAFETY: the executable's first page, its headers, mapped while the process runs.
-        let headers = unsafe { std::slice::from_raw_parts(base as *const u8, leonida_sites::pe::HEADERS_LEN) };
+        let headers = unsafe {
+            std::slice::from_raw_parts(base as *const u8, leonida_sites::pe::HEADERS_LEN)
+        };
         let Some(info) = leonida_sites::pe::ImageInfo::parse(headers) else {
             log("keys: the executable's headers do not read; the title still sees the menu's keys");
             return;
         };
-        let image = Mapped { base, size: info.size_of_image as usize };
+        let image = Mapped {
+            base,
+            size: info.size_of_image as usize,
+        };
         for (what, dll, function, ours, real) in [
-            ("keyboard", (|d: &str| d == "user32.dll") as fn(&str) -> bool, "GetAsyncKeyState", key as GetAsyncKeyState as usize, &REAL_KEY),
-            ("pads", super::is_xinput as fn(&str) -> bool, "XInputGetState", pad as XInputGetState as usize, &REAL_PAD),
+            (
+                "keyboard",
+                (|d: &str| d == "user32.dll") as fn(&str) -> bool,
+                "GetAsyncKeyState",
+                key as GetAsyncKeyState as usize,
+                &REAL_KEY,
+            ),
+            (
+                "pads",
+                super::is_xinput as fn(&str) -> bool,
+                "XInputGetState",
+                pad as XInputGetState as usize,
+                &REAL_PAD,
+            ),
         ] {
             let slots = imports::slots(&image, dll, function);
             if slots.is_empty() {
-                log(&format!("keys: victory.exe imports no {function}; the title still sees the menu's {what} input"));
+                log(&format!(
+                    "keys: victory.exe imports no {function}; the title still sees the menu's {what} input"
+                ));
                 continue;
             }
             let mut done = 0;
@@ -119,13 +148,20 @@ mod imp {
                 // SAFETY: a slot of the executable's import table, bound before any of our code ran.
                 let now = unsafe { (slot as *const usize).read_volatile() };
                 // The first slot's function is the real one; a slot that holds another is left alone.
-                let first = real.compare_exchange(0, now, Ordering::AcqRel, Ordering::Acquire).is_ok();
+                let first = real
+                    .compare_exchange(0, now, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok();
                 // SAFETY: as above.
-                if (first || real.load(Ordering::Acquire) == now) && unsafe { swap(slot, ours) }.is_some() {
+                if (first || real.load(Ordering::Acquire) == now)
+                    && unsafe { swap(slot, ours) }.is_some()
+                {
                     done += 1;
                 }
             }
-            log(&format!("keys: {done} of {} {function} imports of victory.exe go through the trainer", slots.len()));
+            log(&format!(
+                "keys: {done} of {} {function} imports of victory.exe go through the trainer",
+                slots.len()
+            ));
         }
     }
 }
@@ -140,7 +176,11 @@ mod tests {
         assert_eq!(key_state(0x26, i16::MIN, menu), 0);
         assert_eq!(key_state(0x0D, 1, menu), 0);
         assert_eq!(key_state(0x41, i16::MIN, menu), i16::MIN, "other keys pass");
-        assert_eq!(key_state(0x26, i16::MIN, |_| false), i16::MIN, "nothing kept while closed");
+        assert_eq!(
+            key_state(0x26, i16::MIN, |_| false),
+            i16::MIN,
+            "nothing kept while closed"
+        );
         // Not a virtual key: passed on as it is.
         assert_eq!(key_state(0x126, 5, |_| true), 5);
         assert_eq!(key_state(-1, 5, |_| true), 5);
@@ -153,7 +193,9 @@ mod tests {
         assert_eq!(pad_buttons(a_and_x, menu), 0x4000);
         assert_eq!(pad_buttons(a_and_x, 0), a_and_x);
         assert_eq!(pad_buttons(0xFFFF, menu) & menu, 0);
-        assert!(is_xinput("xinput1_4.dll") && is_xinput("xinput9_1_0.dll") && !is_xinput("user32.dll"));
+        assert!(
+            is_xinput("xinput1_4.dll") && is_xinput("xinput9_1_0.dll") && !is_xinput("user32.dll")
+        );
     }
 
     /// The menu's state machine as the hooks see it: open, the keys it uses are kept until they are let go
@@ -163,16 +205,33 @@ mod tests {
         use leonida_menu::input::{VK_DOWN, VK_F4, VK_RETURN, Withheld, withheld};
         let mut w = Withheld::default();
         let mask = w.update(false, |_| false);
-        assert_eq!(key_state(i32::from(VK_DOWN), i16::MIN, |vk| withheld(mask, vk)), i16::MIN);
+        assert_eq!(
+            key_state(i32::from(VK_DOWN), i16::MIN, |vk| withheld(mask, vk)),
+            i16::MIN
+        );
         let mask = w.update(true, |_| false);
         for vk in [VK_DOWN, VK_RETURN, VK_F4] {
-            assert_eq!(key_state(i32::from(vk), i16::MIN, |k| withheld(mask, k)), 0, "{vk:#x}");
+            assert_eq!(
+                key_state(i32::from(vk), i16::MIN, |k| withheld(mask, k)),
+                0,
+                "{vk:#x}"
+            );
         }
-        assert_eq!(key_state(0x57, i16::MIN, |k| withheld(mask, k)), i16::MIN, "W still moves");
+        assert_eq!(
+            key_state(0x57, i16::MIN, |k| withheld(mask, k)),
+            i16::MIN,
+            "W still moves"
+        );
         // Closed with Enter still held: kept until let go.
         let mask = w.update(false, |vk| vk == VK_RETURN);
-        assert_eq!(key_state(i32::from(VK_RETURN), i16::MIN, |k| withheld(mask, k)), 0);
+        assert_eq!(
+            key_state(i32::from(VK_RETURN), i16::MIN, |k| withheld(mask, k)),
+            0
+        );
         let mask = w.update(false, |_| false);
-        assert_eq!(key_state(i32::from(VK_RETURN), i16::MIN, |k| withheld(mask, k)), i16::MIN);
+        assert_eq!(
+            key_state(i32::from(VK_RETURN), i16::MIN, |k| withheld(mask, k)),
+            i16::MIN
+        );
     }
 }

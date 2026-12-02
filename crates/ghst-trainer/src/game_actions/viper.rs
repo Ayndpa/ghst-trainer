@@ -13,8 +13,8 @@
 //! The menu's thread only asks ([`super::Request::Viper`]); everything here runs on the title's thread, from the
 //! deferred call.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use leonida_menu::config::Config;
 use leonida_menu::model::Value;
@@ -22,6 +22,7 @@ use leonida_menu::tree::{WEAPON_PREFIX, weapon_hash};
 use leonida_sites::engine::{self as eng, Engine, inventory as inv};
 use leonida_sites::sites::Site;
 
+use super::nat::{N, f as fl, out_v3, v3};
 use super::{Game, PLAYER_PED_ID, SET_ENTITY_INVINCIBLE, read_u32};
 use crate::mem;
 
@@ -29,22 +30,27 @@ use crate::mem;
 const GET_PED_CONFIG_FLAG: u64 = 0x376D_4AEC_811A_CEE7;
 const SET_PED_CONFIG_FLAG: u64 = 0x40BE_3B9C_E6EC_01B3;
 const SET_PED_DAMAGE_TYPE_MULTIPLIER: u64 = 0x3E81_CFC1_C023_3E07;
-const SET_PED_CAN_RAGDOLL: u64 = 0xEC4B_37BE_93C4_B292;
+// v0.4.0 fix: VIper's 0xEC4B37BE93C4B292 is SET_PED_CAN_ARM_IK in the NativeDB (natives-1794606036.json, as
+// `viper-layout` `game.rs:2295` names it otherwise); SET_PED_CAN_RAGDOLL is 0xA95AB1D54ED7C88F there and in
+// gta6master (`src/trainer_features.cpp:23`).
+const SET_PED_CAN_RAGDOLL: u64 = super::nat::N::SET_PED_CAN_RAGDOLL.hash;
 const GET_PLAYER_VEHICLE: u64 = 0x4696_A1E6_56B0_C1F5;
 const VEHICLE_SEAT_OCCUPANT: u64 = 0x8F49_AC99_44BF_22DD;
 const GET_VEHICLE_MAX_PASSENGERS: u64 = 0xEA19_D1F9_563A_A0E3;
 const SET_VEHICLE_ENGINE_ON: u64 = 0x3465_D187_49B3_05EB;
 const IS_VEHICLE_ENGINE_ON: u64 = 0xD336_13CF_E552_CF8A;
 const MODIFY_VEHICLE_TOP_SPEED: u64 = 0x8B35_3295_CA52_6C73;
-const SET_VEHICLE_DIRT_LEVEL: u64 = 0xAB0E_AE71_BC51_83FC;
+// v0.4.0 fix: VIper's 0xAB0EAE71BC5183FC (`game.rs:2302`) is SKIP_TIME_IN_PLAYBACK_RECORDED_VEHICLE in the NativeDB;
+// SET_VEHICLE_DIRT_LEVEL is 0x116EA2F58A73CB9F.
+const SET_VEHICLE_DIRT_LEVEL: u64 = super::nat::N::SET_VEHICLE_DIRT_LEVEL.hash;
 const GET_ENTITY_HEADING: u64 = 0x91D0_AAF8_3DCF_226A;
 const SET_ENTITY_HEADING: u64 = 0xBA3B_9AE4_30D4_63F9;
 const SET_CURRENT_PED_WEAPON: u64 = 0xAB68_83F3_5209_6D4D;
 const DROP_PED_WEAPON: u64 = 0x1ACC_EB7B_C3D6_19F5;
 
 // VIper's trainer's numbers.
-const FAST_RUN: f32 = 1.5;
-const SLOW: f32 = 0.3;
+pub const FAST_RUN: f32 = 1.5;
+pub const SLOW: f32 = 0.3;
 const BOOST_SPEED: f32 = 50.0;
 const POWER_PERCENT: f32 = 50.0;
 /// VIper's `DamageType`s: bullet, fire, explosion, fall.
@@ -170,10 +176,17 @@ const IN_VEHICLE: [(&str, u64); 4] = [
     ("GET_VEHICLE_MAX_PASSENGERS", GET_VEHICLE_MAX_PASSENGERS),
 ];
 const fn with(last: (&'static str, u64)) -> [(&'static str, u64); 5] {
-    [IN_VEHICLE[0], IN_VEHICLE[1], IN_VEHICLE[2], IN_VEHICLE[3], last]
+    [
+        IN_VEHICLE[0],
+        IN_VEHICLE[1],
+        IN_VEHICLE[2],
+        IN_VEHICLE[3],
+        last,
+    ]
 }
 const VEHICLE_GOD: [(&str, u64); 5] = with(("SET_ENTITY_INVINCIBLE", SET_ENTITY_INVINCIBLE));
-const VEHICLE_POWER: [(&str, u64); 5] = with(("MODIFY_VEHICLE_TOP_SPEED", MODIFY_VEHICLE_TOP_SPEED));
+const VEHICLE_POWER: [(&str, u64); 5] =
+    with(("MODIFY_VEHICLE_TOP_SPEED", MODIFY_VEHICLE_TOP_SPEED));
 const VEHICLE_ENGINE: [(&str, u64); 6] = [
     IN_VEHICLE[0],
     IN_VEHICLE[1],
@@ -186,29 +199,77 @@ const VEHICLE_ENGINE: [(&str, u64); 6] = [
 /// Where a feature is done: what it needs ([`Need`]).
 pub fn route(f: Feat) -> Need {
     use Engine as E;
-    const fn need(natives: &'static [(&'static str, u64)], engine: &'static [Engine], sites: &'static [Site]) -> Need {
-        Need { natives, engine, sites }
+    const fn need(
+        natives: &'static [(&'static str, u64)],
+        engine: &'static [Engine],
+        sites: &'static [Site],
+    ) -> Need {
+        Need {
+            natives,
+            engine,
+            sites,
+        }
     }
     const PED_SITE: &[Site] = &[Site::PlayerPed];
     match f {
-        Feat::Ammo => need(&[], &[E::InventoryGet, E::InvSetInfiniteClip, E::InvSetInfiniteAmmo, E::PedComponent15], PED_SITE),
+        Feat::Ammo => need(
+            &[],
+            &[
+                E::InventoryGet,
+                E::InvSetInfiniteClip,
+                E::InvSetInfiniteAmmo,
+                E::PedComponent15,
+            ],
+            PED_SITE,
+        ),
         Feat::Stamina => need(
-            &[N_PED, ("GET_PED_CONFIG_FLAG", GET_PED_CONFIG_FLAG), ("SET_PED_CONFIG_FLAG", SET_PED_CONFIG_FLAG)],
+            &[
+                N_PED,
+                ("GET_PED_CONFIG_FLAG", GET_PED_CONFIG_FLAG),
+                ("SET_PED_CONFIG_FLAG", SET_PED_CONFIG_FLAG),
+            ],
             &[],
             &[],
         ),
         Feat::FastRun => need(&[], &[E::PedComponent51], PED_SITE),
-        Feat::Proof(_) => need(&[N_PED, ("SET_PED_DAMAGE_TYPE_MULTIPLIER", SET_PED_DAMAGE_TYPE_MULTIPLIER)], &[], &[]),
-        Feat::NoRagdoll => need(&[N_PED, ("SET_PED_CAN_RAGDOLL", SET_PED_CAN_RAGDOLL)], &[], &[]),
+        Feat::Proof(_) => need(
+            &[
+                N_PED,
+                (
+                    "SET_PED_DAMAGE_TYPE_MULTIPLIER",
+                    SET_PED_DAMAGE_TYPE_MULTIPLIER,
+                ),
+            ],
+            &[],
+            &[],
+        ),
+        Feat::NoRagdoll => need(
+            &[N_PED, ("SET_PED_CAN_RAGDOLL", SET_PED_CAN_RAGDOLL)],
+            &[],
+            &[],
+        ),
         Feat::VehicleGod => need(&VEHICLE_GOD, &[], &[]),
         Feat::Power => need(&VEHICLE_POWER, &[], &[]),
         Feat::Engine => need(&VEHICLE_ENGINE, &[], &[]),
         Feat::Repair => need(
-            &[N_PED, ("GET_PLAYER_VEHICLE", GET_PLAYER_VEHICLE), ("SET_VEHICLE_DIRT_LEVEL", SET_VEHICLE_DIRT_LEVEL)],
+            &[
+                N_PED,
+                ("GET_PLAYER_VEHICLE", GET_PLAYER_VEHICLE),
+                ("SET_VEHICLE_DIRT_LEVEL", SET_VEHICLE_DIRT_LEVEL),
+            ],
             &[E::PedComponent51, E::VehicleFromId, E::VehicleRequestFix],
             PED_SITE,
         ),
-        Feat::Boost => need(&[], &[E::PedComponent51, E::VehicleFromId, E::PhysicsComponent, E::PhysicsSetVelocity], PED_SITE),
+        Feat::Boost => need(
+            &[],
+            &[
+                E::PedComponent51,
+                E::VehicleFromId,
+                E::PhysicsComponent,
+                E::PhysicsSetVelocity,
+            ],
+            PED_SITE,
+        ),
         Feat::Flip => need(
             &[
                 N_PED,
@@ -233,22 +294,81 @@ pub fn route(f: Feat) -> Need {
             PED_SITE,
         ),
         Feat::Slow => need(&[], &[E::TimeScaleSet], &[]),
-        Feat::Weapon(_) | Feat::Loadout => need(&[], &[E::ItemDefFind, E::ItemDefRegistry, E::InventoryGet, E::InvAddWeapon], PED_SITE),
+        Feat::Weapon(_) | Feat::Loadout => need(
+            &[],
+            &[
+                E::ItemDefFind,
+                E::ItemDefRegistry,
+                E::InventoryGet,
+                E::InvAddWeapon,
+            ],
+            PED_SITE,
+        ),
     }
 }
 
-/// Why a feature cannot be done in this run (a native or an engine site not found), if so.
+/// ViceMenu's natives for a row whose VIper way needs an engine site (0x000NULL/ViceHook `menu/menu.cpp`, MIT):
+/// infinite ammo (:346), fast run (:360), slow motion (:371), boost (:199-204), flip (:192-197), repair (:182-190).
+pub fn fallback(f: Feat) -> Option<&'static [N]> {
+    const VEH: [N; 2] = [N::PLAYER_PED_ID, N::GET_VEHICLE_PED_IS_USING];
+    Some(match f {
+        Feat::Ammo => &[N::PLAYER_PED_ID, N::SET_PED_INFINITE_AMMO_CLIP],
+        Feat::FastRun => &[N::PLAYER_PED_ID, N::SET_PED_MOVE_RATE_OVERRIDE],
+        Feat::Slow => &[N::SET_TIME_SCALE],
+        Feat::Boost => &[VEH[0], VEH[1], N::SET_VEHICLE_FORWARD_SPEED],
+        Feat::Flip => &[
+            VEH[0],
+            VEH[1],
+            N::GET_ENTITY_ROTATION,
+            N::SET_ENTITY_ROTATION,
+        ],
+        Feat::Repair => &[
+            VEH[0],
+            VEH[1],
+            N::SET_VEHICLE_FIXED,
+            N::SET_VEHICLE_ENGINE_HEALTH,
+            N::SET_VEHICLE_BODY_HEALTH,
+            N::SET_VEHICLE_PETROL_TANK_HEALTH,
+            N::SET_VEHICLE_DIRT_LEVEL,
+        ],
+        _ => return None,
+    })
+}
+
+/// Whether this run does `f` by its ViceMenu natives (its VIper way is missing and they are found).
+pub fn by_fallback(game: &Game, f: Feat) -> bool {
+    viper_missing(game, f).is_some()
+        && fallback(f).is_some_and(|list| super::more::missing_of(game, list).is_none())
+}
+
+/// Why a feature cannot be done in this run (a native or an engine site not found, and no fallback), if so.
 pub fn missing(game: &Game, f: Feat) -> Option<String> {
+    let why = viper_missing(game, f)?;
+    if by_fallback(game, f) {
+        None
+    } else {
+        Some(why)
+    }
+}
+
+fn viper_missing(game: &Game, f: Feat) -> Option<String> {
     let need = route(f);
-    if let Some((name, _)) = need.natives.iter().find(|(_, hash)| game.natives.find(*hash).is_none()) {
-        return Some(format!("Not in this executable: the title's native {name} was not found."));
+    if let Some((name, _)) = need
+        .natives
+        .iter()
+        .find(|(_, hash)| game.natives.find(*hash).is_none())
+    {
+        return Some(format!(
+            "Not in this executable: the title's native {name} was not found."
+        ));
     }
     if let Some(site) = game.engine.first_missing(need.engine) {
         return Some(format!(
             "Not in this executable: VIper's engine site {site} was not found (VIper's sites are for the 1.0.2.1 build; see ghst-trainer.log)."
         ));
     }
-    (!game.sites.has(need.sites)).then(|| "Not in this executable: the title's code for it was not found.".to_owned())
+    (!game.sites.has(need.sites))
+        .then(|| "Not in this executable: the title's code for it was not found.".to_owned())
 }
 
 /// The menu's value of a feature's row.
@@ -278,7 +398,8 @@ pub fn ask(f: Feat, value: Value) -> Result<bool, String> {
 
 /// Whether a toggle that is on is due to be given again.
 pub fn keep_due(frame: u64) -> bool {
-    frame >= KEPT_AT.load(Ordering::Relaxed) + KEEP_EVERY && ON.iter().any(|on| on.load(Ordering::Relaxed))
+    frame >= KEPT_AT.load(Ordering::Relaxed) + KEEP_EVERY
+        && ON.iter().any(|on| on.load(Ordering::Relaxed))
 }
 
 fn f32_slot(v: f32) -> u64 {
@@ -293,7 +414,10 @@ pub(super) fn is_waypoint(request: &super::Request) -> bool {
 impl Game {
     /// The address of an engine site.
     pub(super) fn eng(&self, site: Engine) -> Result<usize, String> {
-        self.engine.get(site).map(|rva| self.base + rva).ok_or_else(|| format!("{} not found", eng::ENGINE_SITES[site as usize].viper))
+        self.engine
+            .get(site)
+            .map(|rva| self.base + rva)
+            .ok_or_else(|| format!("{} not found", eng::ENGINE_SITES[site as usize].viper))
     }
 
     /// PLAYER_PED_ID's handle.
@@ -322,9 +446,11 @@ impl Game {
             if veh == [0, 0] {
                 return Err("you're not in a vehicle".into());
             }
-            let passengers = self.native(GET_VEHICLE_MAX_PASSENGERS, &[veh[0], veh[1]])?[0] as u32 as i32;
+            let passengers =
+                self.native(GET_VEHICLE_MAX_PASSENGERS, &[veh[0], veh[1]])?[0] as u32 as i32;
             for seat in -1..passengers.clamp(0, 16) {
-                let who = self.native(VEHICLE_SEAT_OCCUPANT, &[veh[0], veh[1], seat as u32 as u64])?;
+                let who =
+                    self.native(VEHICLE_SEAT_OCCUPANT, &[veh[0], veh[1], seat as u32 as u64])?;
                 if [who[0], who[1]] == me {
                     return Ok(veh);
                 }
@@ -342,18 +468,26 @@ impl Game {
         let id = read_u32(ped + eng::ENTITY_ID).ok_or("the player's id does not read")?;
         // SAFETY: the title's functions at sites checked by their bytes, with what they take.
         unsafe {
-            let comp: unsafe extern "win64" fn(u32) -> usize = std::mem::transmute(self.eng(Engine::PedComponent51)?);
-            let veh_of: unsafe extern "win64" fn(u32) -> usize = std::mem::transmute(self.eng(Engine::VehicleFromId)?);
+            let comp: unsafe extern "win64" fn(u32) -> usize =
+                std::mem::transmute(self.eng(Engine::PedComponent51)?);
+            let veh_of: unsafe extern "win64" fn(u32) -> usize =
+                std::mem::transmute(self.eng(Engine::VehicleFromId)?);
             let c = comp(id);
-            let info = if c == 0 { 0 } else { mem::read_u64(c + eng::PED_VEHICLE_INFO).unwrap_or(0) as usize };
+            let info = if c == 0 {
+                0
+            } else {
+                mem::read_u64(c + eng::PED_VEHICLE_INFO).unwrap_or(0) as usize
+            };
             if info == 0 {
                 return Err("you're not in a vehicle".into());
             }
-            let flags = mem::read_vec(info + eng::VEHICLE_INFO_FLAGS, 1).ok_or("the vehicle info does not read")?[0];
+            let flags = mem::read_vec(info + eng::VEHICLE_INFO_FLAGS, 1)
+                .ok_or("the vehicle info does not read")?[0];
             if flags & eng::IN_VEHICLE == 0 {
                 return Err("you're not in a vehicle".into());
             }
-            let vid = read_u32(info + eng::VEHICLE_INFO_VEHICLE_ID).ok_or("the vehicle info does not read")?;
+            let vid = read_u32(info + eng::VEHICLE_INFO_VEHICLE_ID)
+                .ok_or("the vehicle info does not read")?;
             match veh_of(vid) {
                 0 => Err("the vehicle is gone".into()),
                 v => Ok(v),
@@ -369,6 +503,10 @@ impl Game {
         if let Some(why) = missing(self, f) {
             return Err(why);
         }
+        if by_fallback(self, f) {
+            // SAFETY: forwarded from this function's contract.
+            return unsafe { self.viper_fallback(f, on) };
+        }
         let state = if on { "on" } else { "off" };
         // SAFETY: on the title's thread (this function's contract); each call is a native with VIper's argument
         // shape, or a title function at a site checked by its bytes, with VIper's arguments.
@@ -376,22 +514,31 @@ impl Game {
             match f {
                 Feat::Ammo => {
                     let ped = self.ped().ok_or("there is no player")?;
-                    let id = read_u32(ped + eng::ENTITY_ID).ok_or("the player's id does not read")?;
-                    let get: unsafe extern "win64" fn(u32) -> usize = std::mem::transmute(self.eng(Engine::InventoryGet)?);
+                    let id =
+                        read_u32(ped + eng::ENTITY_ID).ok_or("the player's id does not read")?;
+                    let get: unsafe extern "win64" fn(u32) -> usize =
+                        std::mem::transmute(self.eng(Engine::InventoryGet)?);
                     let inventory = get(id);
                     if inventory == 0 {
                         return Err("the player has no inventory".into());
                     }
-                    let set: unsafe extern "win64" fn(usize, u8) = std::mem::transmute(self.eng(Engine::InvSetInfiniteClip)?);
+                    let set: unsafe extern "win64" fn(usize, u8) =
+                        std::mem::transmute(self.eng(Engine::InvSetInfiniteClip)?);
                     set(inventory + inv::QUERY, u8::from(on));
-                    let set: unsafe extern "win64" fn(usize, u8) = std::mem::transmute(self.eng(Engine::InvSetInfiniteAmmo)?);
+                    let set: unsafe extern "win64" fn(usize, u8) =
+                        std::mem::transmute(self.eng(Engine::InvSetInfiniteAmmo)?);
                     set(inventory + inv::QUERY, u8::from(on));
-                    let comp: unsafe extern "win64" fn(usize) -> usize = std::mem::transmute(self.eng(Engine::PedComponent15)?);
+                    let comp: unsafe extern "win64" fn(usize) -> usize =
+                        std::mem::transmute(self.eng(Engine::PedComponent15)?);
                     let c = comp(ped);
                     if c != 0 {
                         let at = c + eng::COMP15_FLAGS;
                         if let Some(flags) = read_u32(at) {
-                            let flags = if on { flags | eng::COMP15_INFINITE_CLIP } else { flags & !eng::COMP15_INFINITE_CLIP };
+                            let flags = if on {
+                                flags | eng::COMP15_INFINITE_CLIP
+                            } else {
+                                flags & !eng::COMP15_INFINITE_CLIP
+                            };
                             mem::write(at, &flags.to_le_bytes());
                         }
                     }
@@ -401,19 +548,29 @@ impl Game {
                     let me = self.me()?;
                     let flag = u64::from(eng::CONFIG_FLAG_INFINITE_STAMINA);
                     self.native(SET_PED_CONFIG_FLAG, &[me[0], me[1], flag, u64::from(on)])?;
-                    let now = self.native(GET_PED_CONFIG_FLAG, &[me[0], me[1], flag])?[0] & 0xFF != 0;
-                    if now == on { Ok(format!("infinite stamina {state}")) } else { Err("the game refused the stamina flag".into()) }
+                    let now =
+                        self.native(GET_PED_CONFIG_FLAG, &[me[0], me[1], flag])?[0] & 0xFF != 0;
+                    if now == on {
+                        Ok(format!("infinite stamina {state}"))
+                    } else {
+                        Err("the game refused the stamina flag".into())
+                    }
                 }
                 Feat::FastRun => {
                     let ped = self.ped().ok_or("there is no player")?;
-                    let id = read_u32(ped + eng::ENTITY_ID).ok_or("the player's id does not read")?;
-                    let comp: unsafe extern "win64" fn(u32) -> usize = std::mem::transmute(self.eng(Engine::PedComponent51)?);
+                    let id =
+                        read_u32(ped + eng::ENTITY_ID).ok_or("the player's id does not read")?;
+                    let comp: unsafe extern "win64" fn(u32) -> usize =
+                        std::mem::transmute(self.eng(Engine::PedComponent51)?);
                     let c = comp(id);
                     if c == 0 {
                         return Err("the player has no player state".into());
                     }
                     let mult = if on { FAST_RUN } else { 1.0 };
-                    if !mem::write(c + eng::RUN_MULTIPLIER, &mult.clamp(0.0, eng::RUN_MULTIPLIER_MAX).to_le_bytes()) {
+                    if !mem::write(
+                        c + eng::RUN_MULTIPLIER,
+                        &mult.clamp(0.0, eng::RUN_MULTIPLIER_MAX).to_le_bytes(),
+                    ) {
                         return Err("the run multiplier could not be written".into());
                     }
                     Ok(format!("fast run {state} (x{mult})"))
@@ -421,7 +578,10 @@ impl Game {
                 Feat::Proof(i) => {
                     let me = self.me()?;
                     let kind = DAMAGE[i.min(3)];
-                    self.native(SET_PED_DAMAGE_TYPE_MULTIPLIER, &[me[0], me[1], kind, f32_slot(if on { 0.0 } else { 1.0 })])?;
+                    self.native(
+                        SET_PED_DAMAGE_TYPE_MULTIPLIER,
+                        &[me[0], me[1], kind, f32_slot(if on { 0.0 } else { 1.0 })],
+                    )?;
                     Ok(format!("damage type {kind} proof {state}"))
                 }
                 Feat::NoRagdoll => {
@@ -436,20 +596,34 @@ impl Game {
                 }
                 Feat::Power => {
                     let veh = self.my_vehicle()?;
-                    self.native(MODIFY_VEHICLE_TOP_SPEED, &[veh[0], veh[1], f32_slot(if on { POWER_PERCENT } else { 0.0 })])?;
+                    self.native(
+                        MODIFY_VEHICLE_TOP_SPEED,
+                        &[
+                            veh[0],
+                            veh[1],
+                            f32_slot(if on { POWER_PERCENT } else { 0.0 }),
+                        ],
+                    )?;
                     Ok(format!("more power {state}"))
                 }
                 Feat::Engine => {
                     let veh = self.my_vehicle()?;
                     // Instantly; a stopped engine stays off (VIper's trainer).
-                    self.native(SET_VEHICLE_ENGINE_ON, &[veh[0], veh[1], u64::from(on), 1, u64::from(!on)])?;
+                    self.native(
+                        SET_VEHICLE_ENGINE_ON,
+                        &[veh[0], veh[1], u64::from(on), 1, u64::from(!on)],
+                    )?;
                     let now = self.native(IS_VEHICLE_ENGINE_ON, &[veh[0], veh[1]])?[0] & 0xFF != 0;
                     ENGINE_ON.store(now, Ordering::Relaxed);
-                    Ok(format!("engine asked {state}, now {}", if now { "on" } else { "off" }))
+                    Ok(format!(
+                        "engine asked {state}, now {}",
+                        if now { "on" } else { "off" }
+                    ))
                 }
                 Feat::Repair => {
                     let veh = self.my_vehicle_ptr()?;
-                    let fix: unsafe extern "win64" fn(usize) = std::mem::transmute(self.eng(Engine::VehicleRequestFix)?);
+                    let fix: unsafe extern "win64" fn(usize) =
+                        std::mem::transmute(self.eng(Engine::VehicleRequestFix)?);
                     fix(veh);
                     let h = self.native(GET_PLAYER_VEHICLE, &[])?;
                     if h[0] != 0 || h[1] != 0 {
@@ -470,32 +644,47 @@ impl Game {
                 }
                 Feat::Boost => {
                     let veh = self.my_vehicle_ptr()?;
-                    let id = read_u32(veh + eng::ENTITY_ID).ok_or("the vehicle's id does not read")?;
-                    let phys: unsafe extern "win64" fn(u32) -> usize = std::mem::transmute(self.eng(Engine::PhysicsComponent)?);
+                    let id =
+                        read_u32(veh + eng::ENTITY_ID).ok_or("the vehicle's id does not read")?;
+                    let phys: unsafe extern "win64" fn(u32) -> usize =
+                        std::mem::transmute(self.eng(Engine::PhysicsComponent)?);
                     let p = phys(id);
                     if p == 0 {
                         return Err("the vehicle has no physics".into());
                     }
-                    let f = mem::read_vec(veh + eng::ENTITY_FORWARD, 12).ok_or("the vehicle's axes do not read")?;
-                    let axis = |i: usize| f32::from_le_bytes(f[i * 4..i * 4 + 4].try_into().unwrap());
+                    let f = mem::read_vec(veh + eng::ENTITY_FORWARD, 12)
+                        .ok_or("the vehicle's axes do not read")?;
+                    let axis =
+                        |i: usize| f32::from_le_bytes(f[i * 4..i * 4 + 4].try_into().unwrap());
                     #[repr(C, align(16))]
                     struct Float4([f32; 4]);
-                    let v = Float4([axis(0) * BOOST_SPEED, axis(1) * BOOST_SPEED, axis(2) * BOOST_SPEED, 0.0]);
+                    let v = Float4([
+                        axis(0) * BOOST_SPEED,
+                        axis(1) * BOOST_SPEED,
+                        axis(2) * BOOST_SPEED,
+                        0.0,
+                    ]);
                     if !v.0.iter().all(|c| c.is_finite()) {
                         return Err("the vehicle's axes are not numbers".into());
                     }
-                    let set: unsafe extern "win64" fn(usize, *const Float4) = std::mem::transmute(self.eng(Engine::PhysicsSetVelocity)?);
+                    let set: unsafe extern "win64" fn(usize, *const Float4) =
+                        std::mem::transmute(self.eng(Engine::PhysicsSetVelocity)?);
                     set(p, &v);
                     Ok(format!("boost to {BOOST_SPEED} m/s"))
                 }
                 Feat::Waypoint => self.teleport_to_waypoint(super::FRAMES.load(Ordering::Relaxed)),
                 Feat::Slow => {
                     let at = self.eng(Engine::TimeScaleSet)?;
-                    let code = mem::read_vec(at, 16).ok_or("the time scale function does not read")?;
+                    let code =
+                        mem::read_vec(at, 16).ok_or("the time scale function does not read")?;
                     let (d, end) = eng::TIME_WARP_BLOCKED_DISP;
-                    let blocked = (at + end).wrapping_add_signed(i32::from_le_bytes(code[d..d + 4].try_into().unwrap()) as isize);
+                    let blocked = (at + end).wrapping_add_signed(i32::from_le_bytes(
+                        code[d..d + 4].try_into().unwrap(),
+                    ) as isize);
                     if mem::read_vec(blocked, 1).is_none_or(|b| b[0] != 0) {
-                        return Err("the game owns the time scale now (a cutscene or an ability)".into());
+                        return Err(
+                            "the game owns the time scale now (a cutscene or an ability)".into(),
+                        );
                     }
                     let set: unsafe extern "win64" fn(f32) = std::mem::transmute(at);
                     set(if on { SLOW } else { 1.0 }.clamp(0.05, 1.0));
@@ -504,10 +693,86 @@ impl Game {
                 Feat::Weapon(hash) => self.give_weapon(hash, config().ammo),
                 Feat::Loadout => {
                     let c = config();
-                    let lines: Vec<String> =
-                        c.weapons.iter().map(|&h| self.give_weapon(h, c.ammo).unwrap_or_else(|why| format!("{h:#010x}: {why}"))).collect();
+                    let lines: Vec<String> = c
+                        .weapons
+                        .iter()
+                        .map(|&h| {
+                            self.give_weapon(h, c.ammo)
+                                .unwrap_or_else(|why| format!("{h:#010x}: {why}"))
+                        })
+                        .collect();
                     Ok(format!("loadout: {}", lines.join("; ")))
                 }
+            }
+        }
+    }
+
+    /// A VIper row done by ViceMenu's natives ([`fallback`]), when its engine site was not found.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn viper_fallback(&self, f: Feat, on: bool) -> Result<String, String> {
+        let state = if on { "on" } else { "off" };
+        // SAFETY: natives found by hash, with their NativeDB slots.
+        unsafe {
+            let me = self.me()?;
+            let vehicle = || -> Result<[u64; 2], String> {
+                let v = self.call(N::GET_VEHICLE_PED_IS_USING, &[me[0], me[1], 0])?;
+                if [v[0], v[1]] == [0, 0] {
+                    Err("you're not in a vehicle".into())
+                } else {
+                    Ok([v[0], v[1]])
+                }
+            };
+            match f {
+                Feat::Ammo => {
+                    self.call(
+                        N::SET_PED_INFINITE_AMMO_CLIP,
+                        &[me[0], me[1], u64::from(on)],
+                    )?;
+                    Ok(format!(
+                        "infinite ammo {state} (natives: VIper's engine site was not found)"
+                    ))
+                }
+                Feat::FastRun => {
+                    super::more::FAST_RUN_HELD.store(on, Ordering::Relaxed);
+                    self.call(
+                        N::SET_PED_MOVE_RATE_OVERRIDE,
+                        &[me[0], me[1], fl(if on { FAST_RUN } else { 1.0 })],
+                    )?;
+                    Ok(format!("fast run {state} (natives)"))
+                }
+                Feat::Slow => {
+                    super::more::SLOW_HELD.store(on, Ordering::Relaxed);
+                    self.call(N::SET_TIME_SCALE, &[fl(if on { SLOW } else { 1.0 })])?;
+                    Ok(format!("slow motion {state} (natives)"))
+                }
+                Feat::Boost => {
+                    let v = vehicle()?;
+                    self.call(
+                        N::SET_VEHICLE_FORWARD_SPEED,
+                        &[v[0], v[1], fl(BOOST_SPEED), 0],
+                    )?;
+                    Ok(format!("boost to {BOOST_SPEED} m/s (natives)"))
+                }
+                Feat::Flip => {
+                    let v = vehicle()?;
+                    let r = out_v3(&self.call(N::GET_ENTITY_ROTATION, &[v[0], v[1], 2])?);
+                    if !r[2].is_finite() {
+                        return Err("the vehicle's rotation is not a number".into());
+                    }
+                    let up = v3([0.0, 0.0, r[2]]);
+                    self.call(N::SET_ENTITY_ROTATION, &[v[0], v[1], up[0], up[1], 2, 1])?;
+                    Ok(format!(
+                        "vehicle flipped upright (heading {:.1}, natives)",
+                        r[2]
+                    ))
+                }
+                Feat::Repair => {
+                    self.repair_natives(vehicle()?)?;
+                    Ok("vehicle repaired and cleaned (natives)".into())
+                }
+                _ => Err("no fallback".into()),
             }
         }
     }
@@ -524,13 +789,15 @@ impl Game {
             if registry == 0 {
                 return Err("the item registry is not loaded".into());
             }
-            let find: unsafe extern "win64" fn(usize, u32) -> usize = std::mem::transmute(self.eng(Engine::ItemDefFind)?);
+            let find: unsafe extern "win64" fn(usize, u32) -> usize =
+                std::mem::transmute(self.eng(Engine::ItemDefFind)?);
             let rec = find(registry, hash);
             if rec == 0 || read_u32(rec + eng::ITEMDEF_REC_TYPE) != Some(eng::ITEM_TYPE_WEAPON) {
                 return Err(format!("the game has no weapon {hash:#010x}"));
             }
             let id = read_u32(ped + eng::ENTITY_ID).ok_or("the player's id does not read")?;
-            let get: unsafe extern "win64" fn(u32) -> usize = std::mem::transmute(self.eng(Engine::InventoryGet)?);
+            let get: unsafe extern "win64" fn(u32) -> usize =
+                std::mem::transmute(self.eng(Engine::InventoryGet)?);
             let inventory = get(id);
             if inventory == 0 {
                 return Err("the player has no inventory".into());
@@ -549,9 +816,16 @@ impl Game {
             let mut txn = 0u32;
             let add: unsafe extern "win64" fn(usize, *mut u32, *const u8, *const u8) =
                 std::mem::transmute(self.eng(Engine::InvAddWeapon)?);
-            add(inventory + inv::QUERY, &mut txn, req.0.as_ptr(), cb.0.as_mut_ptr());
+            add(
+                inventory + inv::QUERY,
+                &mut txn,
+                req.0.as_ptr(),
+                cb.0.as_mut_ptr(),
+            );
             if txn == 0 {
-                return Err(format!("the inventory did not take {hash:#010x} (already carried, or no slot)"));
+                return Err(format!(
+                    "the inventory did not take {hash:#010x} (already carried, or no slot)"
+                ));
             }
             let given = format!("weapon {hash:#010x} with {ammo} rounds");
             if leonida_menu::config::weapon_pickups() {
@@ -569,10 +843,17 @@ impl Game {
         // SAFETY: forwarded from this function's contract.
         let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
         if me[0] == 0 && me[1] == 0 {
-            return Err(format!("{given}, but it was not dropped: there is no player"));
+            return Err(format!(
+                "{given}, but it was not dropped: there is no player"
+            ));
         }
-        unsafe { self.native(SET_CURRENT_PED_WEAPON, &[me[0], me[1], u64::from(hash), 1, 0, 0, 0, 0]) }
-            .map_err(|why| format!("{given}, but it was not equipped to drop ({why})"))?;
+        unsafe {
+            self.native(
+                SET_CURRENT_PED_WEAPON,
+                &[me[0], me[1], u64::from(hash), 1, 0, 0, 0, 0],
+            )
+        }
+        .map_err(|why| format!("{given}, but it was not equipped to drop ({why})"))?;
         unsafe { self.native(DROP_PED_WEAPON, &[me[0], me[1], 0, 0]) }
             .map_err(|why| format!("{given}, but it was not dropped ({why})"))?;
         Ok(format!("{given}; dropped as a pickup at your feet"))
@@ -619,6 +900,9 @@ pub fn report(game: &Game) -> Vec<String> {
     let mut out: Vec<String> = rows
         .iter()
         .map(|(id, f)| match missing(game, *f) {
+            None if by_fallback(game, *f) => {
+                format!("{id}: on (ViceMenu natives: VIper's engine site was not found)")
+            }
             None => {
                 let r = route(*f);
                 let how = match (r.natives.is_empty(), r.engine.is_empty()) {
@@ -707,7 +991,15 @@ mod tests {
             seen[i] = true;
         }
         assert!(seen.iter().all(|s| *s));
-        for f in [Feat::Engine, Feat::Repair, Feat::Boost, Feat::Flip, Feat::Waypoint, Feat::Weapon(1), Feat::Loadout] {
+        for f in [
+            Feat::Engine,
+            Feat::Repair,
+            Feat::Boost,
+            Feat::Flip,
+            Feat::Waypoint,
+            Feat::Weapon(1),
+            Feat::Loadout,
+        ] {
             assert_eq!(toggle(f), None, "{f:?}");
         }
     }
@@ -715,13 +1007,29 @@ mod tests {
     #[test]
     fn natives_and_engine_sites_are_where_viper_does_them() {
         // Portable rows need no engine site; the rest name VIper's.
-        for f in [Feat::Stamina, Feat::Proof(0), Feat::NoRagdoll, Feat::VehicleGod, Feat::Power, Feat::Engine] {
+        for f in [
+            Feat::Stamina,
+            Feat::Proof(0),
+            Feat::NoRagdoll,
+            Feat::VehicleGod,
+            Feat::Power,
+            Feat::Engine,
+        ] {
             assert!(route(f).engine.is_empty(), "{f:?}");
         }
         assert_eq!(route(Feat::Slow).engine, &[Engine::TimeScaleSet]);
-        assert!(route(Feat::Repair).engine.contains(&Engine::VehicleRequestFix));
+        assert!(
+            route(Feat::Repair)
+                .engine
+                .contains(&Engine::VehicleRequestFix)
+        );
         // The waypoint waits for the ground: the probe and the collision request, and moves through the entity's setter.
-        for e in [Engine::WaypointMgr, Engine::GroundZ, Engine::CollisionRequestAt, Engine::EntitySetPosition] {
+        for e in [
+            Engine::WaypointMgr,
+            Engine::GroundZ,
+            Engine::CollisionRequestAt,
+            Engine::EntitySetPosition,
+        ] {
             assert!(route(Feat::Waypoint).engine.contains(&e), "{e:?}");
         }
         assert_eq!(route(Feat::Engine).natives.len(), 6);

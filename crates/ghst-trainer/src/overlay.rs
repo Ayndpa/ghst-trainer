@@ -56,24 +56,29 @@ mod imp {
 
     use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, SIZE};
     use windows_sys::Win32::Graphics::Gdi::{
-        AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, ClientToScreen,
-        CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, SelectObject,
+        AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+        ClientToScreen, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+        DeleteObject, SelectObject,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GWL_EXSTYLE, GetClientRect, GetForegroundWindow,
-        GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, MSG, PM_REMOVE,
-        PeekMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow, TranslateMessage, ULW_ALPHA,
-        UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-        WS_EX_TRANSPARENT, WS_POPUP,
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GWL_EXSTYLE, GetClientRect,
+        GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow,
+        IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
+        ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     use crate::log::line as log;
 
     /// Starts the overlay's thread.
     pub fn start() {
-        if std::thread::Builder::new().name("ghst-trainer-overlay".into()).spawn(run).is_err() {
+        if std::thread::Builder::new()
+            .name("ghst-trainer-overlay".into())
+            .spawn(run)
+            .is_err()
+        {
             log("overlay: its thread could not be started; the menu cannot be seen");
         }
     }
@@ -97,7 +102,12 @@ mod imp {
                 {
                     return 1;
                 }
-                let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                let mut r = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
                 GetClientRect(hwnd, &mut r);
                 let area = i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
                 if area > 0 && search.best.is_none_or(|(a, _)| area > a) {
@@ -107,7 +117,10 @@ mod imp {
             1
         }
         // SAFETY: a query of the own process's id.
-        let mut search = Search { pid: unsafe { GetCurrentProcessId() }, best: None };
+        let mut search = Search {
+            pid: unsafe { GetCurrentProcessId() },
+            best: None,
+        };
         // SAFETY: the callback above, with the search, which outlives the call.
         unsafe { EnumWindows(Some(each), &mut search as *mut Search as LPARAM) };
         search.best.map(|(_, hwnd)| hwnd)
@@ -125,10 +138,19 @@ mod imp {
 
     /// The title's picture on the screen: top left, width, height.
     fn client(game: HWND) -> Option<(i32, i32, i32, i32)> {
-        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         let mut origin = POINT { x: 0, y: 0 };
         // SAFETY: queries of a window of this process.
-        let ok = unsafe { IsIconic(game) == 0 && GetClientRect(game, &mut r) != 0 && ClientToScreen(game, &mut origin) != 0 };
+        let ok = unsafe {
+            IsIconic(game) == 0
+                && GetClientRect(game, &mut r) != 0
+                && ClientToScreen(game, &mut origin) != 0
+        };
         (ok && r.right > 0 && r.bottom > 0).then_some((origin.x, origin.y, r.right, r.bottom))
     }
 
@@ -145,7 +167,11 @@ mod imp {
             };
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_TOPMOST,
                 class,
                 windows_sys::w!("GHST Trainer"),
                 WS_POPUP,
@@ -182,7 +208,14 @@ mod imp {
                 ..std::mem::zeroed()
             };
             let mut bits: *mut c_void = std::ptr::null_mut();
-            let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+            let bitmap = CreateDIBSection(
+                dc,
+                &info,
+                DIB_RGB_COLORS,
+                &mut bits,
+                std::ptr::null_mut(),
+                0,
+            );
             if bitmap.is_null() || bits.is_null() {
                 DeleteDC(dc);
                 return false;
@@ -196,9 +229,22 @@ mod imp {
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
             let to = POINT { x: at.0, y: at.1 };
-            let size = SIZE { cx: width as i32, cy: height as i32 };
+            let size = SIZE {
+                cx: width as i32,
+                cy: height as i32,
+            };
             let from = POINT { x: 0, y: 0 };
-            let ok = UpdateLayeredWindow(hwnd, std::ptr::null_mut(), &to, &size, dc, &from, 0, &blend, ULW_ALPHA) != 0;
+            let ok = UpdateLayeredWindow(
+                hwnd,
+                std::ptr::null_mut(),
+                &to,
+                &size,
+                dc,
+                &from,
+                0,
+                &blend,
+                ULW_ALPHA,
+            ) != 0;
             SelectObject(dc, old);
             DeleteObject(bitmap);
             DeleteDC(dc);
@@ -244,8 +290,16 @@ mod imp {
             let frame = picture.and_then(|(_, _, _, h)| leonida_menu::frame(h as u32));
             match (picture, frame) {
                 (Some((x, y, w, _)), Some(frame)) => {
-                    let margin = (leonida_menu::theme::Theme::CURRENT.margin * frame.layers.scale).round() as i32;
-                    let at = super::place(x, y, w, frame.layers.width, margin, leonida_menu::knobs::menu_left());
+                    let margin = (leonida_menu::theme::Theme::CURRENT.margin * frame.layers.scale)
+                        .round() as i32;
+                    let at = super::place(
+                        x,
+                        y,
+                        w,
+                        frame.layers.width,
+                        margin,
+                        leonida_menu::knobs::menu_left(),
+                    );
                     let at = (at.0 + frame.layers.slide, at.1);
                     if shown.is_none_or(|s| s != (frame.version, at)) {
                         let l = &frame.layers;
@@ -286,7 +340,15 @@ mod tests {
                 pixels.extend_from_slice(&[0, 0, 128, 128]);
             }
         }
-        Layers { width: w as u32, height: h as u32, pixels, rows_top: 1, row_height: 2, rows: 2, ..Layers::default() }
+        Layers {
+            width: w as u32,
+            height: h as u32,
+            pixels,
+            rows_top: 1,
+            row_height: 2,
+            rows: 2,
+            ..Layers::default()
+        }
     }
 
     #[test]
@@ -305,14 +367,25 @@ mod tests {
         assert_eq!(&compose(&second)[3 * 8..3 * 8 + 4], [128, 0, 0, 128]);
         let mut empty = l;
         empty.rows = 0;
-        assert!(compose(&empty).as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 128, 128]), "no rows, no band");
+        assert!(
+            compose(&empty)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [0, 0, 128, 128]),
+            "no rows, no band"
+        );
     }
 
     #[test]
     fn the_menu_sits_at_the_top_right() {
         assert_eq!(place(100, 50, 1920, 600, 40, false), (1380, 90));
         assert_eq!(place(100, 50, 1920, 600, 40, true), (140, 90));
-        assert_eq!(place(0, 0, 400, 600, 40, false), (0, 40), "wider than the picture: at the left, still inset on y");
+        assert_eq!(
+            place(0, 0, 400, 600, 40, false),
+            (0, 40),
+            "wider than the picture: at the left, still inset on y"
+        );
     }
 
     /// A real menu painted with the dot font composes to a picture of its size.

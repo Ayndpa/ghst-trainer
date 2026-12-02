@@ -63,7 +63,8 @@ impl ImageInfo {
             .map(|i| {
                 let s = table + i * 40;
                 let raw = bytes.get(s..s + 8)?;
-                let name = String::from_utf8_lossy(raw.split(|&c| c == 0).next().unwrap_or(raw)).into_owned();
+                let name = String::from_utf8_lossy(raw.split(|&c| c == 0).next().unwrap_or(raw))
+                    .into_owned();
                 Some(SectionInfo {
                     name,
                     virtual_size: u32_at(bytes, s + 8)?,
@@ -74,7 +75,12 @@ impl ImageInfo {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(ImageInfo { size_of_image, timestamp, is_dll, sections })
+        Some(ImageInfo {
+            size_of_image,
+            timestamp,
+            is_dll,
+            sections,
+        })
     }
 }
 
@@ -107,13 +113,22 @@ pub(crate) mod tests {
 
     #[test]
     fn the_headers_give_the_size_and_the_sections() {
-        let b = headers(0x5000, &[(".text", 0x1000, 0x2345, SCN_MEM_EXECUTE | 0x20), (".pdata", 0x4000, 0x30, 0x4000_0040)]);
+        let b = headers(
+            0x5000,
+            &[
+                (".text", 0x1000, 0x2345, SCN_MEM_EXECUTE | 0x20),
+                (".pdata", 0x4000, 0x30, 0x4000_0040),
+            ],
+        );
         let info = ImageInfo::parse(&b).unwrap();
         assert_eq!(info.size_of_image, 0x5000);
         assert_eq!(info.timestamp, 0x6AF7_83D4);
         assert_eq!(info.sections.len(), 2);
         assert_eq!(info.sections[0].name, ".text");
-        assert_eq!((info.sections[0].rva, info.sections[0].virtual_size), (0x1000, 0x2345));
+        assert_eq!(
+            (info.sections[0].rva, info.sections[0].virtual_size),
+            (0x1000, 0x2345)
+        );
         assert!(info.sections[0].characteristics & SCN_MEM_EXECUTE != 0);
         assert!(!info.is_dll);
         let mut dll = b.clone();

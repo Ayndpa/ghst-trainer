@@ -22,22 +22,22 @@
 //! 17d47959, d3d12/crates/leonida-menu/src/lib.rs (GPL-3.0-or-later).
 
 pub mod actions;
+mod app;
 pub mod catalog;
 pub mod classes;
 pub mod config;
-pub mod hotkeys;
-mod app;
 pub mod font;
 #[cfg(windows)]
 pub mod gdi;
+pub mod hotkeys;
 pub mod input;
 pub mod knobs;
 pub mod model;
-pub mod peds;
 pub mod paint;
-pub mod theme;
+pub mod peds;
 #[cfg(windows)]
 mod poll;
+pub mod theme;
 pub mod tree;
 
 pub use app::{

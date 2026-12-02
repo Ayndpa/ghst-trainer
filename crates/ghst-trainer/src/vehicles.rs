@@ -34,7 +34,12 @@ pub fn load(dir: &Path) -> (Option<Vec<String>>, Vec<String>) {
             notes.insert(0, format!("{FILE_NAME}: {} model names", names.len()));
             ((!names.is_empty()).then_some(names), notes)
         }
-        Err(_) => (None, vec![format!("{FILE_NAME} not found beside the DLL: the default models are listed")]),
+        Err(_) => (
+            None,
+            vec![format!(
+                "{FILE_NAME} not found beside the DLL: the default models are listed"
+            )],
+        ),
     }
 }
 
@@ -44,7 +49,8 @@ mod tests {
 
     #[test]
     fn a_list_is_names_a_line_with_comments() {
-        let (names, wrong) = parse("# my vehicles\nSanchez\n  airbus  # the plane\n\nnot a name\nfaggio2\n");
+        let (names, wrong) =
+            parse("# my vehicles\nSanchez\n  airbus  # the plane\n\nnot a name\nfaggio2\n");
         assert_eq!(names, ["sanchez", "airbus", "faggio2"]);
         assert_eq!(wrong, ["line 5: \"not a name\" is not a model name"]);
         assert_eq!(parse(""), (vec![], vec![]));
@@ -52,7 +58,8 @@ mod tests {
 
     #[test]
     fn no_list_means_the_defaults() {
-        let dir = std::env::temp_dir().join(format!("ghst-trainer-vehicles-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("ghst-trainer-vehicles-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(load(&dir).0.is_none());
         std::fs::write(dir.join(FILE_NAME), "bati\n").unwrap();

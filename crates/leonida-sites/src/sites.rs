@@ -115,7 +115,10 @@ const PLACES: &[Place] = &[
         // sub rsp, 28h; call +7 (the function right after); mov al, 1; add rsp, 28h; ret;
         // push rsi; push rdi; push rbx; sub rsp, 30h; mov esi, [...
         pattern: "48 83 EC 28 E8 07 00 00 00 B0 01 48 83 C4 28 C3 56 57 53 48 83 EC 30 8B 35",
-        takes: &[(Site::HookCall, Take::At(4)), (Site::CheatsUpdate, Take::At(16))],
+        takes: &[
+            (Site::HookCall, Take::At(4)),
+            (Site::CheatsUpdate, Take::At(16)),
+        ],
     },
     Place {
         what: "the deferred call of a typed cheat",
@@ -130,7 +133,10 @@ const PLACES: &[Place] = &[
         // mov eax, [rcx]; lea rcx, [rax - 10h]; cmp rcx, 3; jae +0Ch; lea rcx, [toggles]; xor byte [rax + rcx], 1;
         // ret; lea rcx, [table]; jmp [rcx + rax * 8]
         pattern: "8B 01 48 8D 48 F0 48 83 F9 03 73 0C 48 8D 0D ?? ?? ?? ?? 80 34 08 01 C3 48 8D 0D ?? ?? ?? ?? 48 FF 24 C1",
-        takes: &[(Site::CheatDispatch, Take::At(0)), (Site::CheatTable, Take::Rel { at: 27, next: 31 })],
+        takes: &[
+            (Site::CheatDispatch, Take::At(0)),
+            (Site::CheatTable, Take::Rel { at: 27, next: 31 }),
+        ],
     },
     Place {
         what: "the function that gives the player's position",
@@ -155,7 +161,10 @@ const PLACES: &[Place] = &[
         // push rsi, rdi, rbx; sub rsp, 50h; vmovups ymm0, [clock]; mov r9d, r8d; mov r8d, edx; mov edx, ecx;
         // lea rsi, [rsp + 30h]; lea rcx, [clock's time]; lea rdi, [...
         pattern: "56 57 53 48 83 EC 50 C5 FC 10 05 ?? ?? ?? ?? 45 89 C1 41 89 D0 89 CA 48 8D 74 24 30 48 8D 0D ?? ?? ?? ?? 48 8D 3D",
-        takes: &[(Site::ClockSet, Take::At(0)), (Site::ClockTime, Take::Rel { at: 31, next: 35 })],
+        takes: &[
+            (Site::ClockSet, Take::At(0)),
+            (Site::ClockTime, Take::Rel { at: 31, next: 35 }),
+        ],
     },
     Place {
         what: "the function that gives the length of a game minute",
@@ -260,20 +269,26 @@ pub fn resolve_some(code: &[(usize, &[u8])], image_size: usize, wanted: Option<&
             continue;
         }
         let Some(pattern) = Pattern::parse(place.pattern) else {
-            sites.missing.push(format!("{}: its pattern does not read", place.what));
+            sites
+                .missing
+                .push(format!("{}: its pattern does not read", place.what));
             continue;
         };
         let (section, at) = match once(&pattern, code) {
             Ok(found) => found,
             Err(why) => {
-                sites.missing.push(format!("{}: its code {why} in this executable", place.what));
+                sites
+                    .missing
+                    .push(format!("{}: its code {why} in this executable", place.what));
                 continue;
             }
         };
         let (start, bytes) = code[section];
         let here = &bytes[at - start..];
         let u32_at = |offset: usize| -> Option<u32> {
-            Some(u32::from_le_bytes(here.get(offset..offset + 4)?.try_into().ok()?))
+            Some(u32::from_le_bytes(
+                here.get(offset..offset + 4)?.try_into().ok()?,
+            ))
         };
         let taken: Option<Vec<(Site, usize)>> = place
             .takes
@@ -281,10 +296,14 @@ pub fn resolve_some(code: &[(usize, &[u8])], image_size: usize, wanted: Option<&
             .map(|&(site, take)| {
                 let value = match take {
                     Take::At(offset) => at + offset,
-                    Take::Back(offset) => at.checked_sub(offset).filter(|start| start.is_multiple_of(16))?,
+                    Take::Back(offset) => at
+                        .checked_sub(offset)
+                        .filter(|start| start.is_multiple_of(16))?,
                     Take::Rel { at: disp, next } => {
                         let target = (at + next) as i64 + i64::from(u32_at(disp)? as i32);
-                        usize::try_from(target).ok().filter(|t| *t > 0 && *t < image_size)?
+                        usize::try_from(target)
+                            .ok()
+                            .filter(|t| *t > 0 && *t < image_size)?
                     }
                     Take::Number(offset) => u32_at(offset)? as usize,
                 };
@@ -292,8 +311,12 @@ pub fn resolve_some(code: &[(usize, &[u8])], image_size: usize, wanted: Option<&
             })
             .collect();
         match taken {
-            Some(taken) => taken.into_iter().for_each(|(site, value)| sites.found[site as usize] = Some(value)),
-            None => sites.missing.push(format!("{}: it does not lead where it should", place.what)),
+            Some(taken) => taken
+                .into_iter()
+                .for_each(|(site, value)| sites.found[site as usize] = Some(value)),
+            None => sites
+                .missing
+                .push(format!("{}: it does not lead where it should", place.what)),
         }
     }
     sites
@@ -313,7 +336,9 @@ pub unsafe fn find(base: usize, info: &ImageInfo, wanted: Option<&[Site]>) -> Si
         .map(|s| {
             let (start, len) = (s.rva as usize, s.virtual_size as usize);
             // SAFETY: a section of the mapped image, readable, which nothing writes now.
-            (start, unsafe { std::slice::from_raw_parts((base + start) as *const u8, len) })
+            (start, unsafe {
+                std::slice::from_raw_parts((base + start) as *const u8, len)
+            })
         })
         .collect();
     resolve_some(&code, info.size_of_image as usize, wanted)
@@ -328,7 +353,9 @@ pub fn far_jump(to: usize) -> [u8; 14] {
 
 /// The 32-bit distance of a `call` at `call` (its first byte) to `to`, if it reaches.
 pub fn call_distance(call: usize, to: usize) -> Option<[u8; 4]> {
-    i32::try_from(to as i64 - (call as i64 + 5)).ok().map(i32::to_le_bytes)
+    i32::try_from(to as i64 - (call as i64 + 5))
+        .ok()
+        .map(i32::to_le_bytes)
 }
 
 #[cfg(test)]
@@ -355,7 +382,10 @@ mod tests {
 
     /// The place that takes `site`.
     fn place_of(site: Site) -> usize {
-        PLACES.iter().position(|p| p.takes.iter().any(|t| t.0 == site)).unwrap()
+        PLACES
+            .iter()
+            .position(|p| p.takes.iter().any(|t| t.0 == site))
+            .unwrap()
     }
 
     /// Code with every place in it, the wildcards zero.
@@ -386,7 +416,10 @@ mod tests {
                     // A displacement is four `??`, and the instruction ends at `next`, at most 5 bytes on.
                     Take::Rel { at, next } => {
                         assert!(tokens[at..at + 4].iter().all(|t| *t == "??"), "{site:?}");
-                        assert!(next >= at + 4 && next <= at + 9 && next <= tokens.len(), "{site:?}");
+                        assert!(
+                            next >= at + 4 && next <= at + 9 && next <= tokens.len(),
+                            "{site:?}"
+                        );
                     }
                     Take::Number(at) => assert!(at + 4 <= tokens.len(), "{site:?}"),
                 }
@@ -398,10 +431,16 @@ mod tests {
     #[test]
     fn the_patterns_say_what_the_constants_say() {
         let has = |site: Site, bytes: &str| {
-            let place = PLACES.iter().find(|p| p.takes.iter().any(|t| t.0 == site)).unwrap();
+            let place = PLACES
+                .iter()
+                .find(|p| p.takes.iter().any(|t| t.0 == site))
+                .unwrap();
             let all: Vec<&str> = place.pattern.split_ascii_whitespace().collect();
             let want: Vec<&str> = bytes.split_ascii_whitespace().collect();
-            assert!(all.windows(want.len()).any(|w| w == want), "{site:?}: {bytes}");
+            assert!(
+                all.windows(want.len()).any(|w| w == want),
+                "{site:?}: {bytes}"
+            );
         };
         // mov ecx, 4: the queue.
         assert_eq!(CHEAT_QUEUE, 4);
@@ -431,7 +470,10 @@ mod tests {
         let at = |site: Site| 0x1000 + place_at(place_of(site));
         assert_eq!(sites.get(Site::HookCall), Some(at(Site::HookCall) + 4));
         assert_eq!(sites.get(Site::CheatsUpdate), Some(at(Site::HookCall) + 16));
-        assert_eq!(sites.get(Site::CheatDispatch), Some(at(Site::CheatDispatch)));
+        assert_eq!(
+            sites.get(Site::CheatDispatch),
+            Some(at(Site::CheatDispatch))
+        );
         assert_eq!(sites.get(Site::Defer), Some(at(Site::Defer) + 52));
         // The function the wanted level's pattern lies in starts 39 bytes before it.
         assert_eq!(sites.get(Site::WantedSet), Some(at(Site::WantedSet) - 39));
@@ -439,7 +481,10 @@ mod tests {
         assert_eq!(sites.get(Site::WantedLevelAt), Some(0));
         assert!(sites.has(&[Site::ClockSet, Site::WeatherForce, Site::WeatherTypes]));
         // The player's vehicle: lea rcx, [rip + 0], whose end is 16 bytes into its place.
-        assert_eq!(sites.get(Site::PlayerVehicle), Some(at(Site::PlayerVehicle) + 16));
+        assert_eq!(
+            sites.get(Site::PlayerVehicle),
+            Some(at(Site::PlayerVehicle) + 16)
+        );
         assert_eq!(sites.count(), SITES);
     }
 
@@ -455,8 +500,14 @@ mod tests {
         let sites = resolve_some(&[(0x1000, &code[..])], 0x10_0000, Some(&wanted));
         assert!(sites.missing.is_empty(), "{:?}", sites.missing);
         assert_eq!(sites.count(), 2);
-        assert_eq!(sites.get(Site::PlayerPed), Some(0x1000 + place_at(place_of(Site::PlayerPed)) + 11));
-        assert_eq!(sites.get(Site::PlayerVehicle), Some(0x1000 + vehicle + 16 + 0x4321));
+        assert_eq!(
+            sites.get(Site::PlayerPed),
+            Some(0x1000 + place_at(place_of(Site::PlayerPed)) + 11)
+        );
+        assert_eq!(
+            sites.get(Site::PlayerVehicle),
+            Some(0x1000 + vehicle + 16 + 0x4321)
+        );
         assert!(sites.get(Site::HookCall).is_none() && sites.get(Site::ClockSet).is_none());
         // Asked for, it is reported.
         let sites = resolve_some(&[(0x1000, &code[..])], 0x10_0000, Some(&[Site::ClockTime]));
@@ -480,7 +531,10 @@ mod tests {
         code[wanted + 41..wanted + 43].copy_from_slice(&0x1f2cu16.to_le_bytes());
         let sites = resolve(&[(0x1000, &code[..])], 0x10_0000);
         assert!(sites.missing.is_empty(), "{:?}", sites.missing);
-        assert_eq!(sites.get(Site::PlayerPed), Some(0x1000 + player + 11 + 0x1234));
+        assert_eq!(
+            sites.get(Site::PlayerPed),
+            Some(0x1000 + player + 11 + 0x1234)
+        );
         assert_eq!(sites.get(Site::Defer), Some(0x1000 + defer + 52 - 0x800));
         assert_eq!(sites.get(Site::WantedLevelAt), Some(0x1f2c));
     }
@@ -503,10 +557,19 @@ mod tests {
         assert!(sites.get(Site::ClockSet).is_none() && sites.get(Site::ClockTime).is_none());
         assert!(sites.get(Site::WeatherForce).is_none() && sites.get(Site::Weather).is_none());
         assert!(sites.get(Site::PlayerPed).is_none());
-        assert!(sites.has(&[Site::HookCall, Site::Defer, Site::CheatTable, Site::WantedSet]));
+        assert!(sites.has(&[
+            Site::HookCall,
+            Site::Defer,
+            Site::CheatTable,
+            Site::WantedSet
+        ]));
         // A negative displacement that leaves the image at its start.
         code[player + 7..player + 11].copy_from_slice(&(-0x10_0000i32).to_le_bytes());
-        assert!(resolve(&[(0x1000, &code[..])], 0x10_0000).get(Site::PlayerPed).is_none());
+        assert!(
+            resolve(&[(0x1000, &code[..])], 0x10_0000)
+                .get(Site::PlayerPed)
+                .is_none()
+        );
         // The wanted level's pattern where no function of the title's could start 39 bytes before it.
         let mut code = image();
         let wanted = place_at(place_of(Site::WantedSet));
@@ -519,15 +582,25 @@ mod tests {
         // Two sections: found in either, and once in each is twice.
         let code = image();
         let (a, b) = code.split_at(0x800);
-        assert!(resolve(&[(0x1000, a), (0x1800, b)], 0x10_0000).missing.is_empty());
-        assert!(!resolve(&[(0x1000, &code[..]), (0x9000, &code[..])], 0x10_0000).missing.is_empty());
+        assert!(
+            resolve(&[(0x1000, a), (0x1800, b)], 0x10_0000)
+                .missing
+                .is_empty()
+        );
+        assert!(
+            !resolve(&[(0x1000, &code[..]), (0x9000, &code[..])], 0x10_0000)
+                .missing
+                .is_empty()
+        );
     }
 
     #[test]
     fn the_hook_jump_and_the_call_reach() {
         assert_eq!(
             far_jump(0x1122_3344_5566_7788),
-            [0xFF, 0x25, 0, 0, 0, 0, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]
+            [
+                0xFF, 0x25, 0, 0, 0, 0, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11
+            ]
         );
         assert_eq!(call_distance(0x1000, 0x1005), Some([0, 0, 0, 0]));
         assert_eq!(call_distance(0x1000, 0x1000), Some((-5i32).to_le_bytes()));
@@ -554,13 +627,19 @@ mod tests {
             .filter(|s| s.characteristics & SCN_MEM_EXECUTE != 0)
             .map(|s| {
                 let len = s.file_size.min(s.virtual_size) as usize;
-                (s.rva as usize, &data[s.file_offset as usize..s.file_offset as usize + len])
+                (
+                    s.rva as usize,
+                    &data[s.file_offset as usize..s.file_offset as usize + len],
+                )
             })
             .collect();
         let sites = resolve(&code, info.size_of_image as usize);
         assert!(sites.missing.is_empty(), "{:?}", sites.missing);
         // Where each thing lies: functions in code, globals behind it.
-        let in_code = |rva: usize| code.iter().any(|&(start, bytes)| (start..start + bytes.len()).contains(&rva));
+        let in_code = |rva: usize| {
+            code.iter()
+                .any(|&(start, bytes)| (start..start + bytes.len()).contains(&rva))
+        };
         for site in [
             Site::CheatsUpdate,
             Site::Defer,
@@ -589,7 +668,12 @@ mod tests {
         }
         // The weather's indices lie in the weather state, after its count.
         let weather = sites.get(Site::Weather).unwrap();
-        for site in [Site::WeatherPrev, Site::WeatherNext, Site::WeatherForced, Site::WeatherTypes] {
+        for site in [
+            Site::WeatherPrev,
+            Site::WeatherNext,
+            Site::WeatherForced,
+            Site::WeatherTypes,
+        ] {
             let at = sites.get(site).unwrap();
             assert!(at > weather && at < weather + 0x1000, "{site:?}");
         }

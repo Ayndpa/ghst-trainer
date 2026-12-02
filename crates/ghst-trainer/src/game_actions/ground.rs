@@ -57,9 +57,13 @@ fn plausible(p: usize) -> bool {
 impl Game {
     /// An entity's place in the world, from its packed position.
     pub(super) fn position_of(&self, ent: usize) -> Option<[f32; 3]> {
-        let b: [u8; 16] = mem::read_vec(ent + eng::ENTITY_POSITION, 16)?.try_into().ok()?;
+        let b: [u8; 16] = mem::read_vec(ent + eng::ENTITY_POSITION, 16)?
+            .try_into()
+            .ok()?;
         let p = place::unpack(&b, eng::POSITION_CELL);
-        p.iter().all(|c| c.is_finite() && c.abs() < 1.0e6).then_some(p)
+        p.iter()
+            .all(|c| c.is_finite() && c.abs() < 1.0e6)
+            .then_some(p)
     }
 
     /// The map waypoint's (x, y) and which read gave it ([`place::choose_waypoint`]): VIper's waypoint manager, the
@@ -72,7 +76,13 @@ impl Game {
         let manager = global.map(|g| {
             let at = mem::read_u64(g).unwrap_or(0) as usize;
             if at == 0 {
-                return ManagerRead { at, blip: 0, set: 0, x: None, y: None };
+                return ManagerRead {
+                    at,
+                    blip: 0,
+                    set: 0,
+                    x: None,
+                    y: None,
+                };
             }
             ManagerRead {
                 at,
@@ -82,14 +92,34 @@ impl Game {
                 y: read_u32(at + eng::waypoint::Y).map(f32::from_bits),
             }
         });
-        let map = if self.vipers_build { mem::read_vec(self.base + eng::waypoint::MAP_PLACE_RVA, 12).and_then(|b| floats3(&b)) } else { None };
+        let map = if self.vipers_build {
+            mem::read_vec(self.base + eng::waypoint::MAP_PLACE_RVA, 12).and_then(|b| floats3(&b))
+        } else {
+            None
+        };
         // SAFETY: forwarded from this function's contract; IS_WAYPOINT_ACTIVE takes nothing and gives a bool.
-        let active = unsafe { self.native(IS_WAYPOINT_ACTIVE, &[]) }.ok().map(|r| r[0] & 0xFF != 0);
-        let reads = WaypointReads { manager, map, active };
-        let dump = manager.filter(|m| m.at != 0).and_then(|m| mem::read_vec(m.at, 0x40)).map_or_else(
-            || "unreadable".to_owned(),
-            |b| b.as_chunks::<8>().0.iter().map(|q| format!("{:016x}", u64::from_le_bytes(*q))).collect::<Vec<_>>().join(" "),
-        );
+        let active = unsafe { self.native(IS_WAYPOINT_ACTIVE, &[]) }
+            .ok()
+            .map(|r| r[0] & 0xFF != 0);
+        let reads = WaypointReads {
+            manager,
+            map,
+            active,
+        };
+        let dump = manager
+            .filter(|m| m.at != 0)
+            .and_then(|m| mem::read_vec(m.at, 0x40))
+            .map_or_else(
+                || "unreadable".to_owned(),
+                |b| {
+                    b.as_chunks::<8>()
+                        .0
+                        .iter()
+                        .map(|q| format!("{:016x}", u64::from_le_bytes(*q)))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                },
+            );
         let chosen = place::choose_waypoint(&reads);
         log(&format!(
             "teleport: waypoint reads: VIper's manager (global {}) {}; its first 0x40 bytes {dump}; the map's waypoint place (+{:#x}) {}; IS_WAYPOINT_ACTIVE {}; taken: {}",
@@ -99,8 +129,15 @@ impl Game {
                 m.at, m.blip, m.set, m.x, m.y
             )),
             eng::waypoint::MAP_PLACE_RVA,
-            if self.vipers_build { map.map_or("unreadable".to_owned(), |p| format!("x {}, y {}, ground z {}", p[0], p[1], p[2])) } else { "not read (not VIper's build)".to_owned() },
-            active.map_or("not called (native not found)".to_owned(), |a| a.to_string()),
+            if self.vipers_build {
+                map.map_or("unreadable".to_owned(), |p| {
+                    format!("x {}, y {}, ground z {}", p[0], p[1], p[2])
+                })
+            } else {
+                "not read (not VIper's build)".to_owned()
+            },
+            active.map_or("not called (native not found)".to_owned(), |a| a
+                .to_string()),
             match &chosen {
                 Ok(([x, y], from)) => format!("({x:.1}, {y:.1}) from {from}"),
                 Err(why) => format!("none: {why}"),
@@ -115,16 +152,29 @@ impl Game {
     ///
     /// # Safety
     /// On the game's thread, from the deferred call.
-    pub(super) unsafe fn water_near(&self, at: [f32; 3], only_here: bool) -> Result<Option<[f32; 3]>, String> {
-        let probes = if only_here { vec![[at[0], at[1]]] } else { place::water_probes(at) };
+    pub(super) unsafe fn water_near(
+        &self,
+        at: [f32; 3],
+        only_here: bool,
+    ) -> Result<Option<[f32; 3]>, String> {
+        let probes = if only_here {
+            vec![[at[0], at[1]]]
+        } else {
+            place::water_probes(at)
+        };
         for [x, y] in probes {
             let mut h = Float4([f32::NAN; 4]);
-            let args = [u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32), u64::from(at[2].to_bits()), &raw mut h as usize as u64];
+            let args = [
+                u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32),
+                u64::from(at[2].to_bits()),
+                &raw mut h as usize as u64,
+            ];
             // SAFETY: forwarded; GET_WATER_HEIGHT as VIper calls it: a vec3 in two slots and an aligned float out.
             let found = unsafe { self.native(GET_WATER_HEIGHT, &args) }?[0] & 0xFF != 0;
             let water = found.then_some(h.0[0]);
             // SAFETY: forwarded; the probe down from above the water.
-            let ground = water.and_then(|w| unsafe { self.ground_z([x, y, w + place::PROBE_ABOVE]) });
+            let ground =
+                water.and_then(|w| unsafe { self.ground_z([x, y, w + place::PROBE_ABOVE]) });
             if let Some(w) = place::open_water(water, ground) {
                 return Ok(Some([x, y, w]));
             }
@@ -139,7 +189,9 @@ impl Game {
     pub(super) unsafe fn terrain(&self, x: f32, y: f32) -> Option<f32> {
         let at = self.eng(Engine::HeightmapHeight).ok()?;
         // SAFETY: the game's function at a site checked by its bytes: two floats in, one out.
-        let height = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(f32, f32) -> f32>(at)(x, y) };
+        let height = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(f32, f32) -> f32>(at)(x, y)
+        };
         place::terrain(height)
     }
 
@@ -155,11 +207,10 @@ impl Game {
         // SAFETY: the game's probe at a site checked by its bytes, with VIper's arguments: an aligned position in,
         // a height and an aligned normal out.
         let found = unsafe {
-            std::mem::transmute::<usize, unsafe extern "win64" fn(*const Float4, *mut f32, *mut Float4) -> bool>(at)(
-                &pos,
-                &mut z,
-                &mut normal,
-            )
+            std::mem::transmute::<
+                usize,
+                unsafe extern "win64" fn(*const Float4, *mut f32, *mut Float4) -> bool,
+            >(at)(&pos, &mut z, &mut normal)
         };
         (found && z.is_finite()).then_some(z)
     }
@@ -184,15 +235,21 @@ impl Game {
         let slot = mem::read_u64(ent)
             .and_then(|vt| mem::read_u64(vt as usize + eng::VT_SET_POSITION))
             .ok_or("its position setter does not read")? as usize;
-        let known = [Engine::EntitySetPosition, Engine::VehicleSetPosition].map(|e| self.eng(e).ok());
+        let known =
+            [Engine::EntitySetPosition, Engine::VehicleSetPosition].map(|e| self.eng(e).ok());
         if !known.contains(&Some(slot)) {
-            return Err(format!("its position setter (+{:#x}) is not one VIper knows", slot.wrapping_sub(self.base)));
+            return Err(format!(
+                "its position setter (+{:#x}) is not one VIper knows",
+                slot.wrapping_sub(self.base)
+            ));
         }
         let v = Float4([at[0], at[1], at[2], 0.0]);
         // SAFETY: the entity's own setter, checked above against VIper's sites: (entity, position, update the world,
         // update the physics, warp).
         unsafe {
-            std::mem::transmute::<usize, unsafe extern "win64" fn(usize, *const Float4, u8, u8, u8)>(slot)(ent, &v, 1, 1, u8::from(warp));
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize, *const Float4, u8, u8, u8)>(
+                slot,
+            )(ent, &v, 1, 1, u8::from(warp));
         }
         Ok(())
     }
@@ -226,8 +283,18 @@ impl Game {
         };
         let what = if vehicle { "your vehicle" } else { "you" };
         // SAFETY: as above; the player or the vehicle they are in, live this update.
-        unsafe { self.set_position(target, [x, y, high], true) }.map_err(|why| format!("{what} could not be moved: {why}"))?;
-        *landing() = Some((Landing { x, y, high, since: frame, vehicle }, target));
+        unsafe { self.set_position(target, [x, y, high], true) }
+            .map_err(|why| format!("{what} could not be moved: {why}"))?;
+        *landing() = Some((
+            Landing {
+                x,
+                y,
+                high,
+                since: frame,
+                vehicle,
+            },
+            target,
+        ));
         refresh_busy();
         Ok(format!(
             "teleport: {what} to the waypoint ({x:.1}, {y:.1}, from {from}); terrain height {}; waiting at height {high:.1} for the ground to load",
@@ -240,11 +307,20 @@ impl Game {
     /// # Safety
     /// On the game's thread, from the deferred call.
     pub(super) unsafe fn keep_landing(&self, frame: u64) {
-        let Some((l, target)) = *landing() else { return };
+        let Some((l, target)) = *landing() else {
+            return;
+        };
         // SAFETY: forwarded from this function's contract.
-        let now = if l.vehicle { unsafe { self.my_vehicle_ptr() }.ok() } else { self.ped() };
+        let now = if l.vehicle {
+            unsafe { self.my_vehicle_ptr() }.ok()
+        } else {
+            self.ped()
+        };
         if now != Some(target) {
-            log(&format!("update {frame}: teleport stopped: the {} changed while waiting for the ground", if l.vehicle { "vehicle" } else { "player" }));
+            log(&format!(
+                "update {frame}: teleport stopped: the {} changed while waiting for the ground",
+                if l.vehicle { "vehicle" } else { "player" }
+            ));
             *landing() = None;
             refresh_busy();
             return;
@@ -252,7 +328,10 @@ impl Game {
         // SAFETY: forwarded; the target is the live player or their vehicle (checked above).
         unsafe {
             self.request_collision([l.x, l.y, l.high]);
-            match l.step(frame, self.ground_z([l.x, l.y, l.high + place::PROBE_ABOVE])) {
+            match l.step(
+                frame,
+                self.ground_z([l.x, l.y, l.high + place::PROBE_ABOVE]),
+            ) {
                 Land::Hold => {
                     let _ = self.set_position(target, [l.x, l.y, l.high], true);
                     return;
@@ -267,12 +346,17 @@ impl Game {
                         l.x,
                         l.y,
                         frame - l.since,
-                        set.err().map_or(String::new(), |why| format!(" (not set: {why})"))
+                        set.err()
+                            .map_or(String::new(), |why| format!(" (not set: {why})"))
                     ));
                 }
                 Land::GiveUp => match self.terrain(l.x, l.y) {
                     Some(h) => {
-                        let _ = self.set_position(target, [l.x, l.y, h + place::PED_ABOVE_GROUND], true);
+                        let _ = self.set_position(
+                            target,
+                            [l.x, l.y, h + place::PED_ABOVE_GROUND],
+                            true,
+                        );
                         log(&format!(
                             "update {frame}: teleport: the collision under the waypoint did not load in {} updates; set on the terrain height map at {:.1}",
                             place::LAND_WAIT,
@@ -318,7 +402,8 @@ impl Game {
                 arch != 0 && mem::read_u64(arch + eng::ARCHETYPE_MODEL_HASH) == Some(key)
             })
             .filter_map(|v| {
-                let in_world = read_u32(v + eng::ENTITY_WORLD_SLOT).is_some_and(|s| s & 0xFFFE != 0x7FFE);
+                let in_world =
+                    read_u32(v + eng::ENTITY_WORLD_SLOT).is_some_and(|s| s & 0xFFFE != 0x7FFE);
                 Some((v, self.position_of(v)?, in_world))
             })
             .collect())
@@ -326,12 +411,29 @@ impl Game {
 
     /// Before the game's vehicle spawn: notes the vehicles of that model already there, so the new one is found and
     /// set on the ground ([`Self::keep_spawn`]). Why not, if it can't be.
-    pub(super) fn watch_spawn(&self, key: u64, frame: u64, water: Option<[f32; 3]>) -> Result<(), String> {
-        if let Some(site) = self.engine.first_missing(&[Engine::VehiclePool, Engine::VehiclePlaceOnGround]) {
+    pub(super) fn watch_spawn(
+        &self,
+        key: u64,
+        frame: u64,
+        water: Option<[f32; 3]>,
+    ) -> Result<(), String> {
+        if let Some(site) = self
+            .engine
+            .first_missing(&[Engine::VehiclePool, Engine::VehiclePlaceOnGround])
+        {
             return Err(format!("VIper's engine site {site} was not found"));
         }
-        let before = self.vehicles_of(key)?.into_iter().map(|(v, _, _)| v).collect();
-        *watch() = Some(SpawnWatch { key, before, since: frame, water });
+        let before = self
+            .vehicles_of(key)?
+            .into_iter()
+            .map(|(v, _, _)| v)
+            .collect();
+        *watch() = Some(SpawnWatch {
+            key,
+            before,
+            since: frame,
+            water,
+        });
         refresh_busy();
         Ok(())
     }
@@ -346,7 +448,9 @@ impl Game {
         let picked = match (self.vehicles_of(w.key), me) {
             (Ok(seen), Some(me)) => w.pick(&seen, me).map(|v| (v, me)),
             (Err(why), _) => {
-                log(&format!("update {frame}: spawn: not put on the ground: {why}"));
+                log(&format!(
+                    "update {frame}: spawn: not put on the ground: {why}"
+                ));
                 *watch() = None;
                 refresh_busy();
                 return;
@@ -386,8 +490,14 @@ impl Game {
         // SAFETY: forwarded; `veh` is a live vehicle the pool holds this update.
         unsafe {
             let _ = self.place_on_ground(veh);
-            let Some(at) = self.position_of(veh) else { return };
-            let (ground, from) = place::ground_for_spawn(self.ground_z([at[0], at[1], at[2] + 2.0]), self.terrain(at[0], at[1]), me[2]);
+            let Some(at) = self.position_of(veh) else {
+                return;
+            };
+            let (ground, from) = place::ground_for_spawn(
+                self.ground_z([at[0], at[1], at[2] + 2.0]),
+                self.terrain(at[0], at[1]),
+                me[2],
+            );
             let mut line = format!(
                 "update {frame}: spawn: vehicle {:#018x} put on its wheels after {} updates, at height {:.1} (was {:.1}); ground {ground:.1} from {from}",
                 w.key,
@@ -400,7 +510,10 @@ impl Game {
                 match self.set_position(veh, down, true) {
                     Ok(()) => {
                         let _ = self.place_on_ground(veh);
-                        line += &format!("; it was still in the air, so it was set down at {:.1}", down[2]);
+                        line += &format!(
+                            "; it was still in the air, so it was set down at {:.1}",
+                            down[2]
+                        );
                     }
                     Err(why) => line += &format!("; still in the air, not set down: {why}"),
                 }

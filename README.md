@@ -70,17 +70,24 @@ Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons
 
 | Page | Rows |
 |---|---|
-| Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level, Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status and Criminal status (1-4, or leave them to the story) |
-| Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power; then land models (type to filter). Boats and Aircraft are their own tabs. |
-| Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), then 57 weapons by group (type to filter) |
-| Teleport | Teleport to waypoint, save / load / forward 10 m |
-| World | Morning / Noon / Evening / Night, Freeze time, Weather (15 types, Natural, Freeze), Slow motion, Time of day, Inspect, Clear area (ambient traffic and people within 60 m), Skip mission, Skip checkpoint on fail, Skip cutscene, Spawn companion (F10), Spawn prop (F11), What am I looking at (Shift+F12) |
-| Settings | Menu size, Menu side (top right by default), Panel opacity (90% default, 80-100%), Motion, **Allow mission script patches** (off by default), Hotkeys, About |
+| Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, off unless the ini allows it |
+| Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous, neon on/off, light colour; Max all, Wheels, colours, random/stock and tint are dimmed, see below); then land models (type to filter). Boats and Aircraft are their own tabs. |
+| Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), v0.4.0's four cheat weapon sets (basic, gunslinger, heavy, stealth), then 57 weapons by group (type to filter) |
+| Teleport | Teleport to waypoint, save / load / forward 10 m; v0.4.0: forward 50 m, up / down 10 m, into the nearest vehicle, to / bring the other protagonist, two more save slots |
+| World | Morning / Noon / Evening / Night, Freeze time, Weather (15 types, plus Extra sunny, Foggy, Smog and Windy where the game's table has them; Natural, Freeze), Slow motion, Time of day, Inspect, Clear area (ambient traffic and people within 60 m), Skip mission, Skip checkpoint on fail, Skip cutscene, **Allow mission script patches** (the same switch as in Settings), Spawn companion (F10), Spawn prop (F11), What am I looking at (Shift+F12); v0.4.0: Sunrise, Traffic and People density, No NPCs, No random cops / trains / boats, People flee, Gravity, Rain, Wind, Clear screen effects, Stop camera shake, Next radio track, **Info** (position, speed, health, wanted level, updates per second in the footer) |
+| Settings | Menu size, Menu side (top right by default), Panel opacity (90% default, 80-100%), Motion, **Allow mission script patches** (off by default), Star badges (the legend), Hotkeys, About |
+
+**Star badges (v0.4.0).** A small star after a row's name, and on its tab: **green** = new in v0.4.0 and its natives
+are checked in the NativeDB; **orange** = new or fixed in v0.4.0 and still to be tried in the game (offset rows,
+money, mission patches, JUGGERNAUT, NOS, natives of low confidence, and the heal, wanted and spawn fixes). Nothing
+else about the look changed.
 
 Every row is done by the game's own code, on the game's own thread, in one of three ways:
 
 - **the game's script natives**, found by their handlers in any build: invincibility, stamina, proofs, ragdoll,
-  the vehicle's engine, power and invincibility, teleports;
+  the vehicle's engine, power and invincibility, teleports, and every v0.4.0 row (each hash and argument count
+  checked against ViceHook's copy of the NativeDB, `data/natives-1794606036.json`, and cited in
+  `crates/ghst-trainer/src/game_actions/nat.rs`); heal and the wanted level now try natives first;
 - **the game's cheat system and functions found by byte patterns** (Mandy's): heal, wanted level, time, weather,
   vehicle spawns;
 - **VIper's engine sites**: VIper's addresses for the 1.0.2.1 executable, used only where VIper's own bytes are
@@ -131,7 +138,38 @@ looking for its code, or "scan failed: ..." with what was missing).
 - **The window:** the menu is drawn in its own layered, transparent, click-through, no-activate tool window at the
   top right, shown only while the menu is open and the game is in front. It never takes focus or clicks.
 
+## Running it with other menus
+
+Don't run GHST beside ViceHook/ViceMenu, gta6master, or Leila's menu: they hook the same script update and set the
+same states (wanted level, invincibility, vehicle states) every frame, so they fight over them. One trainer at a time.
+
 ## Known risks
+
+- **Money (ONLINE/RISKY)** is off unless `money = yes` is under `[risky]` in `ghst-trainer.ini`. It calls three
+  functions of the 1.0.2.1 executable at fixed offsets (gta6master's way: the inventory's own reward), adds at most
+  $100,000 per batch, reads the balance back after each, and stops if it does not move within 10 s. The row is also
+  dimmed unless the executable's timestamp is 1.0.2.1's, each function starts an entry of the executable's unwind
+  table, and the request's table lies in a data section. Those checks are not a check of the functions' bytes, and
+  a wrong call would crash the game (Rust cannot catch it). It changes your save. Every step is in the log.
+- Customize: this game's native table has no vehicle colour, mod, tint or wheel natives, so Max all, Wheels,
+  Primary/Secondary colour, Random custom, Stock and Window tint are **dimmed** ("Not in this game"). Nitrous
+  (gta6master's part hash and fill native), Neon on/off and Light colour are natives of lower confidence; test them.
+- JUGGERNAUT makes your vehicle invincible and throws vehicles within about 8 m away from it (four probes around
+  it, mission vehicles left alone, each car at most once every 15 updates), and gives your speed back if a hit
+  slowed you. People are not thrown (there is no ped list without the game's pools). Turning it off makes the
+  vehicle damageable again.
+- NOS adds forward speed while you hold Left Shift (`nos_key` in the ini), up to 90 m/s.
+- Attributes set the ranks through gta6master's natives; the menu shows the last value you set, not a value read
+  from the game.
+- Heal sets your health to the most and fills the six vitals with natives, then runs the game's health cheat only
+  if the health is still short. The log says which way ran, with the health before and after.
+- The wanted rows use natives first (clear, then raise to the level with the cap at 6) and the game's own function
+  if the level did not take. With Never wanted on, the most stars is set to 0; turning it off sets it back to 6.
+  Setting a level while Never wanted is on says so in the footer.
+- Vehicles are now spawned about 2 s after the press: the model is requested first (`REQUEST_MODEL`), so a model
+  not yet in memory still spawns.
+- When VIper's engine site for Infinite ammo, Fast run, Slow motion, Boost, Flip upright or Repair is not found, the
+  row now uses ViceMenu's natives instead of staying dimmed (the log says which).
 
 - **Don't use the Time rows while the game is still loading** (before you're in the world).
 - VIper's engine sites are for the 1.0.2.1 executable. In another build only the long ones are looked for
@@ -179,8 +217,10 @@ looking for its code, or "scan failed: ..." with what was missing).
   clash with other mods. Skip mission restores the bytes after a short delay. Skip checkpoint is re-applied while
   the toggle stays on (mission scripts reload on retry). If the bytecode does not match this build, the menu says
   so and nothing is written.
-- Skip cutscene uses VIper's cutscene manager path (the same as holding the skip button). It does nothing if no
-  scene is skippable yet.
+- Skip cutscene uses VIper's cutscene manager path (the same as holding the skip button). If nothing could be skipped
+  and mission script patches are allowed, it marks the scene skippable and tries again (VIper's force path).
+- Skip checkpoint on fail stays on while no mission is loaded and says it is waiting; it is applied when a
+  mission's scripts load.
 - Relationship and criminal status are the game's own script commands (tiers 1-4). A pinned level is re-applied
   about every 2 s. If the story has locked or broken the relationship, the menu says so.
 
@@ -190,6 +230,13 @@ Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf`
 1.0.2.1 executable. The unit tests and the Windows build run in CI on every push. The game actions follow Mandy's
 (tested in Mandy's runtime) and VIper's runtime; this DLL itself hasn't been played in the game by its authors
 yet, so the VIper rows are untested in-game here. acedeeno confirmed v0.2.3's waypoint teleport in the game.
+
+v0.4.0 adds about 90 rows done with the game's natives (see the table above), money (off by default), and fixes:
+Allow mission script patches did nothing in Settings (so Skip mission and Skip checkpoint stayed dimmed); Heal only
+ran the health cheat; the wanted rows needed four code sites and stopped at 5 stars; vehicles spawned before their
+model was loaded; No ragdoll and the repair's clean called the wrong natives (VIper's hashes are other natives in the
+NativeDB). The full list is in the v0.4.0 release notes. None of v0.4.0 has been tried in the game by its authors
+yet: orange-starred rows especially need testing. A preview with the badges is at `design/ui-v0.4.0-preview.png`.
 
 v0.3.1 paints Pixel's Afterimage look (`design/ui-v0.3.md`, `Theme::CURRENT`) and ports the remaining VIper trainer
 rows that were dimmed in v0.3.0: relationship, criminal, clear area, companion, prop, look-at, skip mission, skip
@@ -233,4 +280,4 @@ The DLL is `target/x86_64-pc-windows-msvc/release/ghst_trainer.dll`. Rename it t
 
 ## License
 
-GPL-3.0-or-later; see [LICENSE](LICENSE). See [NOTICE.md](NOTICE.md) for credits and what was copied from where.
+GPL-3.0-or-later; see [LICENSE](LICENSE). See [NOTICE.md](NOTICE.md) and [THIRD_PARTY.md](THIRD_PARTY.md) for credits and what was copied from where.

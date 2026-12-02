@@ -272,8 +272,21 @@ pub struct EngineSite {
     pub global: Option<(usize, usize)>,
 }
 
-const fn site(site: Engine, viper: &'static str, rva: u32, bytes: &'static str, pattern: &'static str) -> EngineSite {
-    EngineSite { site, viper, rva, bytes, pattern, global: None }
+const fn site(
+    site: Engine,
+    viper: &'static str,
+    rva: u32,
+    bytes: &'static str,
+    pattern: &'static str,
+) -> EngineSite {
+    EngineSite {
+        site,
+        viper,
+        rva,
+        bytes,
+        pattern,
+        global: None,
+    }
 }
 
 pub const ENGINE_SITES: [EngineSite; ENGINE] = [
@@ -456,7 +469,6 @@ pub const ENGINE_SITES: [EngineSite; ENGINE] = [
         "56 57 53 48 81 EC 90 00 00 00 8A 9C 24 D0 00 00 00 44 88 44 24 30 44 88",
         "56 57 53 48 81 EC 90 00 00 00 8A 9C 24 D0 00 00 00 44 88 44 24 30 44 88",
     ),
-
     EngineSite {
         site: Engine::PedPool,
         viper: "PED_FROM_ID (PED_POOL)",
@@ -646,7 +658,10 @@ pub struct EngineSites {
 
 impl Default for EngineSites {
     fn default() -> EngineSites {
-        EngineSites { found: [None; ENGINE], lines: Vec::new() }
+        EngineSites {
+            found: [None; ENGINE],
+            lines: Vec::new(),
+        }
     }
 }
 
@@ -665,17 +680,25 @@ impl EngineSites {
     }
     /// VIper's name of a site that is missing among `sites`, for a dimmed row's reason.
     pub fn first_missing(&self, sites: &[Engine]) -> Option<&'static str> {
-        sites.iter().find(|s| self.get(**s).is_none()).map(|s| ENGINE_SITES[*s as usize].viper)
+        sites
+            .iter()
+            .find(|s| self.get(**s).is_none())
+            .map(|s| ENGINE_SITES[*s as usize].viper)
     }
 }
 
 fn fixed(pattern: &str) -> usize {
-    pattern.split_ascii_whitespace().filter(|t| *t != "??").count()
+    pattern
+        .split_ascii_whitespace()
+        .filter(|t| *t != "??")
+        .count()
 }
 
 /// The bytes of `code` (offset in the image, bytes) from `rva` on, if a section has them.
 fn bytes_at<'a>(code: &[(usize, &'a [u8])], rva: usize) -> Option<&'a [u8]> {
-    code.iter().find(|(start, b)| (*start..*start + b.len()).contains(&rva)).map(|(start, b)| &b[rva - start..])
+    code.iter()
+        .find(|(start, b)| (*start..*start + b.len()).contains(&rva))
+        .map(|(start, b)| &b[rva - start..])
 }
 
 /// Finds every site in an image whose executable sections are `code`, `image_size` bytes, with `timestamp`.
@@ -684,23 +707,40 @@ pub fn locate(code: &[(usize, &[u8])], image_size: usize, timestamp: u32) -> Eng
     let mut out = EngineSites::default();
     for s in &ENGINE_SITES {
         debug_assert_eq!(ENGINE_SITES[s.site as usize].viper, s.viper);
-        let (Some(exact), Some(pattern)) = (Pattern::parse(s.bytes), Pattern::parse(s.pattern)) else {
-            out.lines.push(format!("{}: its bytes do not read (a bug)", s.viper));
+        let (Some(exact), Some(pattern)) = (Pattern::parse(s.bytes), Pattern::parse(s.pattern))
+        else {
+            out.lines
+                .push(format!("{}: its bytes do not read (a bug)", s.viper));
             continue;
         };
         let short = fixed(s.bytes) < 12;
-        let at_viper = bytes_at(code, s.rva as usize).is_some_and(|b| exact.matches(b)) && (vipers_build || !short);
+        let at_viper = bytes_at(code, s.rva as usize).is_some_and(|b| exact.matches(b))
+            && (vipers_build || !short);
         let taken = if at_viper {
             Ok((s.rva as usize, How::AtViper))
         } else if fixed(s.pattern) >= STRONG {
-            let mut hits = code.iter().flat_map(|(start, b)| pattern.find(b, 2).into_iter().map(move |o| start + o));
+            let mut hits = code
+                .iter()
+                .flat_map(|(start, b)| pattern.find(b, 2).into_iter().map(move |o| start + o));
             match (hits.next(), hits.next()) {
                 (Some(at), None) => Ok((at, How::Moved)),
-                (None, _) => Err(format!("VIper's bytes [{}] are not at +{:#x} and are nowhere else in the code", s.bytes, s.rva)),
-                (Some(_), Some(_)) => Err(format!("VIper's bytes are not at +{:#x}; its pattern [{}] is there more than once", s.rva, s.pattern)),
+                (None, _) => Err(format!(
+                    "VIper's bytes [{}] are not at +{:#x} and are nowhere else in the code",
+                    s.bytes, s.rva
+                )),
+                (Some(_), Some(_)) => Err(format!(
+                    "VIper's bytes are not at +{:#x}; its pattern [{}] is there more than once",
+                    s.rva, s.pattern
+                )),
             }
-        } else if short && !vipers_build && bytes_at(code, s.rva as usize).is_some_and(|b| exact.matches(b)) {
-            Err(format!("VIper's bytes are at +{:#x}, but they are too short to trust outside VIper's build", s.rva))
+        } else if short
+            && !vipers_build
+            && bytes_at(code, s.rva as usize).is_some_and(|b| exact.matches(b))
+        {
+            Err(format!(
+                "VIper's bytes are at +{:#x}, but they are too short to trust outside VIper's build",
+                s.rva
+            ))
         } else {
             Err(format!(
                 "VIper's bytes [{}] are not at +{:#x}, and its pattern is too short ({} fixed bytes) to look for elsewhere",
@@ -712,8 +752,11 @@ pub fn locate(code: &[(usize, &[u8])], image_size: usize, timestamp: u32) -> Eng
         let taken = taken.and_then(|(at, how)| match s.global {
             None => Ok((at, how)),
             Some((disp, next)) => {
-                let b = bytes_at(code, at).and_then(|b| b.get(disp..disp + 4)).ok_or("its displacement does not read")?;
-                let target = (at + next) as i64 + i64::from(i32::from_le_bytes(b.try_into().unwrap()));
+                let b = bytes_at(code, at)
+                    .and_then(|b| b.get(disp..disp + 4))
+                    .ok_or("its displacement does not read")?;
+                let target =
+                    (at + next) as i64 + i64::from(i32::from_le_bytes(b.try_into().unwrap()));
                 usize::try_from(target)
                     .ok()
                     .filter(|t| *t > 0 && *t < image_size)
@@ -727,8 +770,13 @@ pub fn locate(code: &[(usize, &[u8])], image_size: usize, timestamp: u32) -> Eng
                     How::AtViper => "at VIper's address".to_owned(),
                     How::Moved => format!("moved from VIper's +{:#x}", s.rva),
                 };
-                let what = if s.global.is_some() { "global" } else { "function" };
-                out.lines.push(format!("{}: {what} at +{at:#x} ({how_text})", s.viper));
+                let what = if s.global.is_some() {
+                    "global"
+                } else {
+                    "function"
+                };
+                out.lines
+                    .push(format!("{}: {what} at +{at:#x} ({how_text})", s.viper));
                 out.found[s.site as usize] = Some((at, how));
             }
             Err(why) => out.lines.push(format!("{}: NOT found: {why}", s.viper)),
@@ -750,7 +798,9 @@ pub unsafe fn find(base: usize, info: &crate::pe::ImageInfo) -> EngineSites {
         .map(|s| {
             let (start, len) = (s.rva as usize, s.virtual_size as usize);
             // SAFETY: a section of the mapped image, readable, which nothing writes now.
-            (start, unsafe { std::slice::from_raw_parts((base + start) as *const u8, len) })
+            (start, unsafe {
+                std::slice::from_raw_parts((base + start) as *const u8, len)
+            })
         })
         .collect();
     locate(&code, info.size_of_image as usize, info.timestamp)
@@ -761,12 +811,17 @@ mod tests {
     use super::*;
 
     fn bytes(text: &str) -> Vec<u8> {
-        text.split_ascii_whitespace().map(|t| u8::from_str_radix(t, 16).unwrap()).collect()
+        text.split_ascii_whitespace()
+            .map(|t| u8::from_str_radix(t, 16).unwrap())
+            .collect()
     }
 
     /// An image of VIper's size with every site's bytes at VIper's address (code only where the sites are).
     fn vipers_image() -> Vec<(usize, Vec<u8>)> {
-        ENGINE_SITES.iter().map(|s| (s.rva as usize, bytes(s.bytes))).collect()
+        ENGINE_SITES
+            .iter()
+            .map(|s| (s.rva as usize, bytes(s.bytes)))
+            .collect()
     }
 
     fn view(owned: &[(usize, Vec<u8>)]) -> Vec<(usize, &[u8])> {
@@ -777,12 +832,24 @@ mod tests {
     fn the_table_is_in_order_and_patterns_agree_with_vipers_bytes() {
         for (i, s) in ENGINE_SITES.iter().enumerate() {
             assert_eq!(s.site as usize, i, "{}", s.viper);
-            let (exact, pattern) = (Pattern::parse(s.bytes).unwrap(), Pattern::parse(s.pattern).unwrap());
+            let (exact, pattern) = (
+                Pattern::parse(s.bytes).unwrap(),
+                Pattern::parse(s.pattern).unwrap(),
+            );
             assert!(pattern.matches(&bytes(s.bytes)), "{}", s.viper);
-            assert_eq!(s.bytes.split_ascii_whitespace().count(), s.pattern.split_ascii_whitespace().count(), "{}", s.viper);
+            assert_eq!(
+                s.bytes.split_ascii_whitespace().count(),
+                s.pattern.split_ascii_whitespace().count(),
+                "{}",
+                s.viper
+            );
             assert!(exact.matches(&bytes(s.bytes)));
             if let Some((disp, next)) = s.global {
-                assert!(disp + 4 <= next && next <= bytes(s.bytes).len(), "{}", s.viper);
+                assert!(
+                    disp + 4 <= next && next <= bytes(s.bytes).len(),
+                    "{}",
+                    s.viper
+                );
             }
         }
     }
@@ -807,13 +874,19 @@ mod tests {
         let b = bytes(s.bytes);
         let (disp, end) = TIME_WARP_BLOCKED_DISP;
         let x = i32::from_le_bytes(b[disp..disp + 4].try_into().unwrap());
-        assert_eq!((s.rva as i64 + end as i64 + i64::from(x)) as u32, 0x098F_8278);
+        assert_eq!(
+            (s.rva as i64 + end as i64 + i64::from(x)) as u32,
+            0x098F_8278
+        );
     }
 
     #[test]
     fn another_build_takes_moved_strong_sites_and_dims_the_rest_with_reasons() {
         // Everything 0x40 further on, and another timestamp.
-        let image: Vec<(usize, Vec<u8>)> = vipers_image().into_iter().map(|(a, b)| (a + 0x40, b)).collect();
+        let image: Vec<(usize, Vec<u8>)> = vipers_image()
+            .into_iter()
+            .map(|(a, b)| (a + 0x40, b))
+            .collect();
         let found = locate(&view(&image), VIPER_SIZE as usize, 0x1234_5678);
         // Strong patterns (20+ fixed bytes) are found where they moved to.
         assert_eq!(found.get(Engine::HeightmapHeight), Some(0x04E7_8850));
@@ -822,9 +895,19 @@ mod tests {
         // Short ones are not guessed.
         assert_eq!(found.get(Engine::PedComponent51), None);
         assert_eq!(found.get(Engine::WaypointMgr), None);
-        let line = found.lines.iter().find(|l| l.starts_with("PED_COMPONENT_51")).unwrap();
-        assert!(line.contains("NOT found") && line.contains("too short"), "{line}");
-        assert_eq!(found.first_missing(&[Engine::HeightmapHeight, Engine::InventoryGet]), Some("INVENTORY_GET"));
+        let line = found
+            .lines
+            .iter()
+            .find(|l| l.starts_with("PED_COMPONENT_51"))
+            .unwrap();
+        assert!(
+            line.contains("NOT found") && line.contains("too short"),
+            "{line}"
+        );
+        assert_eq!(
+            found.first_missing(&[Engine::HeightmapHeight, Engine::InventoryGet]),
+            Some("INVENTORY_GET")
+        );
     }
 
     #[test]
@@ -832,7 +915,12 @@ mod tests {
         let image = vipers_image();
         let found = locate(&view(&image), VIPER_SIZE as usize, 0x1234_5678);
         assert_eq!(found.get(Engine::WaypointMgr), None);
-        assert!(found.lines.iter().any(|l| l.starts_with("WAYPOINT_MGR_READ") && l.contains("too short to trust")));
+        assert!(
+            found
+                .lines
+                .iter()
+                .any(|l| l.starts_with("WAYPOINT_MGR_READ") && l.contains("too short to trust"))
+        );
         // Long ones are trusted at VIper's address in any build.
         assert_eq!(found.how(Engine::PedComponent15), Some(How::AtViper));
     }
@@ -843,6 +931,11 @@ mod tests {
         let image = vec![(0x1000usize, bytes(s.bytes)), (0x2000, bytes(s.bytes))];
         let found = locate(&view(&image), VIPER_SIZE as usize, VIPER_TIMESTAMP);
         assert_eq!(found.get(Engine::HeightmapHeight), None);
-        assert!(found.lines.iter().any(|l| l.starts_with("HEIGHTMAP_HEIGHT") && l.contains("more than once")));
+        assert!(
+            found
+                .lines
+                .iter()
+                .any(|l| l.starts_with("HEIGHTMAP_HEIGHT") && l.contains("more than once"))
+        );
     }
 }

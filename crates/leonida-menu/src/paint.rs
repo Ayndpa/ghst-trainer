@@ -153,7 +153,10 @@ impl Layers {
                 let p = lerp_premult(a, b, wt);
                 let alpha = u32::from(p[3]);
                 for c in 0..3 {
-                    out.push((u32::from(p[c]) + u32::from(under[c]) * (255 - alpha) / 255).min(255) as u8);
+                    out.push(
+                        (u32::from(p[c]) + u32::from(under[c]) * (255 - alpha) / 255).min(255)
+                            as u8,
+                    );
                 }
                 out.push(255);
             }
@@ -187,7 +190,11 @@ pub(crate) struct Canvas {
 
 impl Canvas {
     pub(crate) fn new(w: u32, h: u32) -> Canvas {
-        Canvas { w: w as i32, h: h as i32, px: vec![0; (w * h * 4) as usize] }
+        Canvas {
+            w: w as i32,
+            h: h as i32,
+            px: vec![0; (w * h * 4) as usize],
+        }
     }
 
     fn blend(&mut self, x: i32, y: i32, colour: Colour, cover: u8) {
@@ -282,7 +289,16 @@ impl Canvas {
         }
     }
 
-    fn rrect_grad_h(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, left: Colour, right: Colour) {
+    fn rrect_grad_h(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        left: Colour,
+        right: Colour,
+    ) {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
@@ -316,7 +332,9 @@ impl Canvas {
         let miny = p0[1].min(p1[1]).min(p2[1]).floor() as i32 - 1;
         let maxx = p0[0].max(p1[0]).max(p2[0]).ceil() as i32 + 1;
         let maxy = p0[1].max(p1[1]).max(p2[1]).ceil() as i32 + 1;
-        let e = |a: [f32; 2], b: [f32; 2], p: [f32; 2]| (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0]);
+        let e = |a: [f32; 2], b: [f32; 2], p: [f32; 2]| {
+            (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])
+        };
         let area = e(p0, p1, p2);
         if area.abs() < 0.01 {
             return;
@@ -393,7 +411,14 @@ impl Canvas {
         }
     }
 
-    fn blit_glyph(&mut self, g: &crate::font::Glyph, pen: i32, y: i32, colour: Colour, clip: Option<(i32, i32)>) {
+    fn blit_glyph(
+        &mut self,
+        g: &crate::font::Glyph,
+        pen: i32,
+        y: i32,
+        colour: Colour,
+        clip: Option<(i32, i32)>,
+    ) {
         for gy in 0..g.height as i32 {
             let py = y - g.top + gy;
             if let Some((y0, y1)) = clip
@@ -428,7 +453,11 @@ fn wrap(atlas: &Atlas, text: &str, width: i32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
-        let candidate = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+        let candidate = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
         if atlas.measure(&candidate) > width && !line.is_empty() {
             lines.push(std::mem::replace(&mut line, word.to_owned()));
         } else {
@@ -494,21 +523,50 @@ pub fn paint_with(view: &View, fonts: &Fonts, anim: &Anim) -> Layers {
     let rows_top = if search { y_list + rowh } else { y_list };
     let list_rows = if search { 10usize } else { 11 };
 
-    let mut layers: [Canvas; 2] = [Canvas::new(width as u32, height as u32), Canvas::new(width as u32, height as u32)];
+    let mut layers: [Canvas; 2] = [
+        Canvas::new(width as u32, height as u32),
+        Canvas::new(width as u32, height as u32),
+    ];
     for (selected, c) in layers.iter_mut().enumerate() {
         let selected = selected == 1;
-        draw_chrome(c, fonts, view, anim, ox, oy, pw, ph, head, y_tabs, tabh, y_sect, sect, y_foot, footh, y_hint, ink_top, ink_bot, head_top, head_bot, s, &stroke);
+        draw_chrome(
+            c, fonts, view, anim, ox, oy, pw, ph, head, y_tabs, tabh, y_sect, sect, y_foot, footh,
+            y_hint, ink_top, ink_bot, head_top, head_bot, s, &stroke,
+        );
         if let Some(sv) = &view.search {
             draw_search(c, fonts, sv, anim, ox, y_list, rowh, pw, s, &stroke);
         }
         if search && sv_empty(view) {
             if selected {
-                draw_empty(c, fonts, view, ox, rows_top, rowh * list_rows as f32, pw, s, &stroke);
+                draw_empty(
+                    c,
+                    fonts,
+                    view,
+                    ox,
+                    rows_top,
+                    rowh * list_rows as f32,
+                    pw,
+                    s,
+                    &stroke,
+                );
             }
         } else {
             for (i, r) in view.rows.iter().enumerate() {
                 let y = rows_top + i as f32 * rowh;
-                draw_row(c, fonts, r, selected, i == view.highlight, anim, ox, y, rowh, pw, s, &stroke);
+                draw_row(
+                    c,
+                    fonts,
+                    r,
+                    selected,
+                    i == view.highlight,
+                    anim,
+                    ox,
+                    y,
+                    rowh,
+                    pw,
+                    s,
+                    &stroke,
+                );
             }
         }
         draw_scrollbar(c, view, ox, rows_top, rowh, list_rows, pw, s);
@@ -546,7 +604,9 @@ pub fn paint_with(view: &View, fonts: &Fonts, anim: &Anim) -> Layers {
 }
 
 fn sv_empty(view: &View) -> bool {
-    view.search.as_ref().is_some_and(|s| !s.query.is_empty() && s.shown == 0)
+    view.search
+        .as_ref()
+        .is_some_and(|s| !s.query.is_empty() && s.shown == 0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -576,16 +636,45 @@ fn draw_chrome(
 ) {
     let f = |v: f32| v * s;
     // Outer ring, then backing, then header band.
-    c.rrect_outline(ox - s, oy - s, pw + 2.0 * s, ph + 2.0 * s, f(T.radius_panel) + s, stroke(1.0), T.ring);
+    c.rrect_outline(
+        ox - s,
+        oy - s,
+        pw + 2.0 * s,
+        ph + 2.0 * s,
+        f(T.radius_panel) + s,
+        stroke(1.0),
+        T.ring,
+    );
     c.rrect_grad_v(ox, oy, pw, ph, f(T.radius_panel), ink_top, ink_bot);
     c.rrect_grad_v(ox, oy, pw, head, f(T.radius_panel), head_top, head_bot);
     // Square off the header's bottom corners so the radius only rounds the top.
-    c.fill(ox as i32, (oy + head - f(16.0)) as i32, (ox + pw) as i32, (oy + head) as i32, head_bot);
+    c.fill(
+        ox as i32,
+        (oy + head - f(16.0)) as i32,
+        (ox + pw) as i32,
+        (oy + head) as i32,
+        head_bot,
+    );
     let _ = tabh;
-    c.rrect_grad_h(ox, oy + head - f(2.0), pw, f(2.0), 0.0, fade(T.ecto, 0.85), fade(T.ecto, 0.0));
+    c.rrect_grad_h(
+        ox,
+        oy + head - f(2.0),
+        pw,
+        f(2.0),
+        0.0,
+        fade(T.ecto, 0.85),
+        fade(T.ecto, 0.0),
+    );
 
     // Ghost afterimage then the mark.
-    ghost(c, ox + f(24.0), oy + f(17.0), fade(T.ecto, 0.40), T.head_bot, 1.15 * s);
+    ghost(
+        c,
+        ox + f(24.0),
+        oy + f(17.0),
+        fade(T.ecto, 0.40),
+        T.head_bot,
+        1.15 * s,
+    );
     ghost(c, ox + f(18.0), oy + f(15.0), T.bone, T.head_bot, 1.15 * s);
 
     let base = (oy + f(42.0)).round() as i32;
@@ -595,28 +684,81 @@ fn draw_chrome(
     let clip_cut = base - f(9.0).round() as i32;
     for (i, ch) in ['G', 'H', 'S', 'T'].into_iter().enumerate() {
         let chs = ch.to_string();
-        c.text(&fonts.display, wx, base, &chs, T.bone, true, Some((oy as i32, clip_cut)), 0);
-        c.text(&fonts.display, wx + slice, base, &chs, T.ecto, false, Some((clip_cut, (oy + head) as i32)), 0);
+        c.text(
+            &fonts.display,
+            wx,
+            base,
+            &chs,
+            T.bone,
+            true,
+            Some((oy as i32, clip_cut)),
+            0,
+        );
+        c.text(
+            &fonts.display,
+            wx + slice,
+            base,
+            &chs,
+            T.ecto,
+            false,
+            Some((clip_cut, (oy + head) as i32)),
+            0,
+        );
         wx += fonts.display.measure(&chs) + tracking;
         let _ = i;
     }
 
     // Status chip.
     let status = if view.ready { "Ready" } else { "Starting" };
-    let col = if view.ready { T.ecto } else { fade(T.sodium, 0.45 + 0.55 * anim.starting_pulse) };
+    let col = if view.ready {
+        T.ecto
+    } else {
+        fade(T.sodium, 0.45 + 0.55 * anim.starting_pulse)
+    };
     let stw = fonts.bold.measure(status);
     let dotx = ox + pw - f(16.0) - stw as f32 - f(12.0);
     c.circle_fill(dotx, oy + f(32.0), f(4.0), col);
-    c.text(&fonts.bold, (ox + pw - f(16.0)) as i32 - stw, (oy + f(38.0)).round() as i32, status, T.mist, true, None, 0);
+    c.text(
+        &fonts.bold,
+        (ox + pw - f(16.0)) as i32 - stw,
+        (oy + f(38.0)).round() as i32,
+        status,
+        T.mist,
+        true,
+        None,
+        0,
+    );
 
     // Tabs.
     for (i, tab) in view.tabs.iter().enumerate() {
         let cx = ox + f(6.0) + f(52.0) * i as f32 + f(26.0);
         let cur = i == view.tab;
         if cur {
-            c.rrect_fill(cx - f(23.0), y_tabs + f(5.0), f(46.0), f(40.0), f(9.0), fade(T.white, 0.08));
-            c.rrect_outline(cx - f(23.0), y_tabs + f(5.0), f(46.0), f(40.0), f(9.0), stroke(1.0), fade(T.ecto, 0.35));
-            c.rrect_fill(cx - f(12.0), y_tabs + f(46.0), f(24.0), f(3.0), f(1.5), T.ecto);
+            c.rrect_fill(
+                cx - f(23.0),
+                y_tabs + f(5.0),
+                f(46.0),
+                f(40.0),
+                f(9.0),
+                fade(T.white, 0.08),
+            );
+            c.rrect_outline(
+                cx - f(23.0),
+                y_tabs + f(5.0),
+                f(46.0),
+                f(40.0),
+                f(9.0),
+                stroke(1.0),
+                fade(T.ecto, 0.35),
+            );
+            c.rrect_fill(
+                cx - f(12.0),
+                y_tabs + f(46.0),
+                f(24.0),
+                f(3.0),
+                f(1.5),
+                T.ecto,
+            );
         }
         let col = if cur {
             T.ecto
@@ -626,23 +768,53 @@ fn draw_chrome(
             T.fog
         };
         icon(c, tab_icon(tab.name), cx, y_tabs + f(25.0), col, s);
+        star(c, tab.badge, cx + f(16.0), y_tabs + f(12.0), f(4.0));
     }
 
     // Section bar.
     c.rrect_fill(ox, y_sect, pw, sect, 0.0, fade(T.ink_deep, 0.55));
-    c.fill(ox as i32, y_sect as i32, (ox + pw) as i32, y_sect as i32 + 1, fade(T.edge, 0.8));
-    c.fill(ox as i32, (y_sect + sect) as i32 - 1, (ox + pw) as i32, (y_sect + sect) as i32, fade(T.edge, 0.8));
+    c.fill(
+        ox as i32,
+        y_sect as i32,
+        (ox + pw) as i32,
+        y_sect as i32 + 1,
+        fade(T.edge, 0.8),
+    );
+    c.fill(
+        ox as i32,
+        (y_sect + sect) as i32 - 1,
+        (ox + pw) as i32,
+        (y_sect + sect) as i32,
+        fade(T.edge, 0.8),
+    );
     let by = (y_sect + f(24.0)).round() as i32;
     let mut tx = (ox + f(18.0)).round() as i32;
     if let Some(crumb) = &view.crumb {
         c.text(&fonts.bold, tx, by, crumb, T.mist, true, None, 0);
         tx += fonts.bold.measure(crumb) + f(10.0).round() as i32;
-        chevron(c, tx as f32, y_sect + f(18.0), 'r', T.mist, f(4.0), stroke(1.8));
+        chevron(
+            c,
+            tx as f32,
+            y_sect + f(18.0),
+            'r',
+            T.mist,
+            f(4.0),
+            stroke(1.8),
+        );
         tx += f(12.0).round() as i32;
     }
     c.text(&fonts.bold, tx, by, &view.caption, T.bone, true, None, 0);
     let cw = fonts.bold.measure(&view.counter);
-    c.text(&fonts.bold, (ox + pw - f(18.0)) as i32 - cw, by, &view.counter, T.mist, true, None, 0);
+    c.text(
+        &fonts.bold,
+        (ox + pw - f(18.0)) as i32 - cw,
+        by,
+        &view.counter,
+        T.mist,
+        true,
+        None,
+        0,
+    );
 
     draw_footer(c, fonts, view, ox, y_foot, footh, pw, s, stroke);
     draw_hints(c, fonts, view, anim, ox, y_hint, f(HINT), pw, s, stroke);
@@ -666,13 +838,33 @@ fn tab_icon(name: &str) -> &'static str {
 fn ghost(c: &mut Canvas, x: f32, y: f32, col: Colour, eye: Colour, sc: f32) {
     let w = 22.0 * sc;
     c.rrect_fill(x, y, w, 22.0 * sc, 11.0 * sc, col);
-    c.fill(x as i32, (y + 11.0 * sc) as i32, (x + w) as i32, (y + 22.0 * sc) as i32, col);
+    c.fill(
+        x as i32,
+        (y + 11.0 * sc) as i32,
+        (x + w) as i32,
+        (y + 22.0 * sc) as i32,
+        col,
+    );
     let r = w / 6.0;
     for i in 0..3 {
         c.circle_fill(x + r + i as f32 * 2.0 * r, y + 22.0 * sc, r, col);
     }
-    c.rrect_fill(x + 6.0 * sc, y + 8.0 * sc, 3.2 * sc, 5.6 * sc, 1.6 * sc, eye);
-    c.rrect_fill(x + 12.8 * sc, y + 8.0 * sc, 3.2 * sc, 5.6 * sc, 1.6 * sc, eye);
+    c.rrect_fill(
+        x + 6.0 * sc,
+        y + 8.0 * sc,
+        3.2 * sc,
+        5.6 * sc,
+        1.6 * sc,
+        eye,
+    );
+    c.rrect_fill(
+        x + 12.8 * sc,
+        y + 8.0 * sc,
+        3.2 * sc,
+        5.6 * sc,
+        1.6 * sc,
+        eye,
+    );
 }
 
 fn chevron(c: &mut Canvas, cx: f32, cy: f32, d: char, col: Colour, sz: f32, t: f32) {
@@ -692,10 +884,25 @@ fn chevron(c: &mut Canvas, cx: f32, cy: f32, d: char, col: Colour, sz: f32, t: f
 fn bust(c: &mut Canvas, cx: f32, cy: f32, sc: f32, col: Colour, outline: bool, t: f32) {
     if outline {
         c.circle_outline(cx, cy - 5.0 * sc, 4.5 * sc, t, col);
-        c.rrect_outline(cx - 8.0 * sc, cy + 1.0 * sc, 16.0 * sc, 10.0 * sc, 5.0 * sc, t, col);
+        c.rrect_outline(
+            cx - 8.0 * sc,
+            cy + 1.0 * sc,
+            16.0 * sc,
+            10.0 * sc,
+            5.0 * sc,
+            t,
+            col,
+        );
     } else {
         c.circle_fill(cx, cy - 5.0 * sc, 4.5 * sc, col);
-        c.rrect_fill(cx - 8.0 * sc, cy + 1.0 * sc, 16.0 * sc, 10.0 * sc, 5.0 * sc, col);
+        c.rrect_fill(
+            cx - 8.0 * sc,
+            cy + 1.0 * sc,
+            16.0 * sc,
+            10.0 * sc,
+            5.0 * sc,
+            col,
+        );
     }
 }
 
@@ -709,7 +916,15 @@ fn icon(c: &mut Canvas, name: &str, cx: f32, cy: f32, col: Colour, s: f32) {
         "weapons" => {
             c.rrect_fill(cx - 11.0 * s, cy - 7.0 * s, 22.0 * s, 6.5 * s, 2.0 * s, col);
             c.rrect_fill(cx - 10.0 * s, cy - 2.0 * s, 7.0 * s, 12.0 * s, 1.8 * s, col);
-            c.rrect_outline(cx - 3.0 * s, cy - 1.0 * s, 8.0 * s, 6.0 * s, 2.4 * s, 1.6 * s, col);
+            c.rrect_outline(
+                cx - 3.0 * s,
+                cy - 1.0 * s,
+                8.0 * s,
+                6.0 * s,
+                2.4 * s,
+                1.6 * s,
+                col,
+            );
         }
         "vehicles" => {
             c.rrect_fill(cx - 11.0 * s, cy - 1.0 * s, 22.0 * s, 8.0 * s, 3.0 * s, col);
@@ -719,8 +934,18 @@ fn icon(c: &mut Canvas, name: &str, cx: f32, cy: f32, col: Colour, s: f32) {
         }
         "boats" => {
             c.rrect_fill(cx - 1.0 * s, cy - 10.0 * s, 2.0 * s, 12.0 * s, 0.0, col);
-            c.tri([cx + 1.5 * s, cy - 9.0 * s], [cx + 1.5 * s, cy + 0.5 * s], [cx + 10.0 * s, cy + 0.5 * s], col);
-            c.tri([cx - 1.5 * s, cy - 6.0 * s], [cx - 1.5 * s, cy + 0.5 * s], [cx - 8.0 * s, cy + 0.5 * s], col);
+            c.tri(
+                [cx + 1.5 * s, cy - 9.0 * s],
+                [cx + 1.5 * s, cy + 0.5 * s],
+                [cx + 10.0 * s, cy + 0.5 * s],
+                col,
+            );
+            c.tri(
+                [cx - 1.5 * s, cy - 6.0 * s],
+                [cx - 1.5 * s, cy + 0.5 * s],
+                [cx - 8.0 * s, cy + 0.5 * s],
+                col,
+            );
             c.rrect_fill(cx - 11.0 * s, cy + 3.0 * s, 22.0 * s, 6.0 * s, 3.0 * s, col);
         }
         "aircraft" => {
@@ -731,18 +956,38 @@ fn icon(c: &mut Canvas, name: &str, cx: f32, cy: f32, col: Colour, s: f32) {
         "teleport" => {
             c.circle_outline(cx, cy, 8.0 * s, 1.9 * s, col);
             c.circle_fill(cx, cy, 2.6 * s, col);
-            for (dx, dy, w, h) in [(-1.0, -12.0, 2.0, 4.5), (-1.0, 7.5, 2.0, 4.5), (-12.0, -1.0, 4.5, 2.0), (7.5, -1.0, 4.5, 2.0)] {
+            for (dx, dy, w, h) in [
+                (-1.0, -12.0, 2.0, 4.5),
+                (-1.0, 7.5, 2.0, 4.5),
+                (-12.0, -1.0, 4.5, 2.0),
+                (7.5, -1.0, 4.5, 2.0),
+            ] {
                 c.rrect_fill(cx + dx * s, cy + dy * s, w * s, h * s, 1.0 * s, col);
             }
         }
         "world" => {
             c.circle_outline(cx, cy, 10.0 * s, 1.8 * s, col);
             c.rrect_fill(cx - 10.0 * s, cy - 0.9 * s, 20.0 * s, 1.8 * s, 0.0, col);
-            c.rrect_outline(cx - 4.5 * s, cy - 10.0 * s, 9.0 * s, 20.0 * s, 4.5 * s, 1.5 * s, col);
+            c.rrect_outline(
+                cx - 4.5 * s,
+                cy - 10.0 * s,
+                9.0 * s,
+                20.0 * s,
+                4.5 * s,
+                1.5 * s,
+                col,
+            );
         }
         "settings" => {
             for (yy, kx) in [(-7.0, -3.0), (0.0, 4.0), (7.0, -5.0)] {
-                c.rrect_fill(cx - 11.0 * s, cy + (yy - 1.0) * s, 22.0 * s, 2.0 * s, 1.0 * s, col);
+                c.rrect_fill(
+                    cx - 11.0 * s,
+                    cy + (yy - 1.0) * s,
+                    22.0 * s,
+                    2.0 * s,
+                    1.0 * s,
+                    col,
+                );
                 c.circle_fill(cx + kx * s, cy + yy * s, 3.2 * s, col);
             }
         }
@@ -752,7 +997,12 @@ fn icon(c: &mut Canvas, name: &str, cx: f32, cy: f32, col: Colour, s: f32) {
 
 fn magnifier(c: &mut Canvas, cx: f32, cy: f32, col: Colour, s: f32) {
     c.circle_outline(cx, cy, 6.0 * s, 1.8 * s, col);
-    c.line([cx + 4.2 * s, cy + 4.2 * s], [cx + 9.0 * s, cy + 9.0 * s], 2.4 * s, col);
+    c.line(
+        [cx + 4.2 * s, cy + 4.2 * s],
+        [cx + 9.0 * s, cy + 9.0 * s],
+        2.4 * s,
+        col,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -775,17 +1025,42 @@ fn draw_search(
     let fh = f(32.0);
     let typed = anim.typed_ago_ms <= 600.0;
     if typed {
-        c.rrect_outline(fx - f(2.0), fy - f(2.0), fw + f(4.0), fh + f(4.0), f(12.0), stroke(3.0), fade(T.ecto, 0.22));
+        c.rrect_outline(
+            fx - f(2.0),
+            fy - f(2.0),
+            fw + f(4.0),
+            fh + f(4.0),
+            f(12.0),
+            stroke(3.0),
+            fade(T.ecto, 0.22),
+        );
     }
     c.rrect_fill(fx, fy, fw, fh, f(T.radius_field), T.raised);
     let ot = if typed { stroke(2.0) } else { stroke(1.5) };
-    c.rrect_outline(fx, fy, fw, fh, f(T.radius_field), ot, if typed { T.ecto } else { fade(T.ecto, 0.60) });
+    c.rrect_outline(
+        fx,
+        fy,
+        fw,
+        fh,
+        f(T.radius_field),
+        ot,
+        if typed { T.ecto } else { fade(T.ecto, 0.60) },
+    );
     magnifier(c, fx + f(20.0), fy + f(15.0), T.ecto, s);
     let tx = (fx + f(40.0)).round() as i32;
     let ty = (fy + f(23.0)).round() as i32;
     if sv.query.is_empty() {
         let hint = format!("Type to search {} {}", sv.total, sv.noun);
-        c.text(&fonts.body, tx + f(4.0).round() as i32, ty, &hint, T.placeholder, true, None, 0);
+        c.text(
+            &fonts.body,
+            tx + f(4.0).round() as i32,
+            ty,
+            &hint,
+            T.placeholder,
+            true,
+            None,
+            0,
+        );
         if anim.caret_on || typed {
             c.rrect_fill(fx + f(40.0), fy + f(7.0), f(2.0), f(19.0), f(1.0), T.ecto);
         }
@@ -797,18 +1072,45 @@ fn draw_search(
         }
         let cx = fx + fw - f(22.0);
         c.circle_fill(cx, fy + f(16.0), f(9.0), fade(T.white, 0.14));
-        c.line([cx - f(3.5), fy + f(12.5)], [cx + f(3.5), fy + f(19.5)], 1.8 * s, T.bone);
-        c.line([cx + f(3.5), fy + f(12.5)], [cx - f(3.5), fy + f(19.5)], 1.8 * s, T.bone);
+        c.line(
+            [cx - f(3.5), fy + f(12.5)],
+            [cx + f(3.5), fy + f(19.5)],
+            1.8 * s,
+            T.bone,
+        );
+        c.line(
+            [cx + f(3.5), fy + f(12.5)],
+            [cx - f(3.5), fy + f(19.5)],
+            1.8 * s,
+            T.bone,
+        );
     }
     let _ = (rowh, pw);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_empty(c: &mut Canvas, fonts: &Fonts, view: &View, ox: f32, top: f32, h: f32, pw: f32, s: f32, stroke: &impl Fn(f32) -> f32) {
+fn draw_empty(
+    c: &mut Canvas,
+    fonts: &Fonts,
+    view: &View,
+    ox: f32,
+    top: f32,
+    h: f32,
+    pw: f32,
+    s: f32,
+    stroke: &impl Fn(f32) -> f32,
+) {
     let f = |v: f32| v * s;
     let cx = ox + pw / 2.0;
     let cy = top + h * 0.42;
-    ghost(c, cx - f(22.0), cy - f(48.0), fade(T.mist, 0.55), T.ink_bot, 2.0 * s);
+    ghost(
+        c,
+        cx - f(22.0),
+        cy - f(48.0),
+        fade(T.mist, 0.55),
+        T.ink_bot,
+        2.0 * s,
+    );
     // x-shaped eyes: overdraw the default eyes by painting after, using a slightly larger ghost then...
     // The ghost helper already draws eyes in ink-bot; fade mist body is enough.
     let q = view.search.as_ref().map(|s| s.query.as_str()).unwrap_or("");
@@ -819,15 +1121,50 @@ fn draw_empty(c: &mut Canvas, fonts: &Fonts, view: &View, ox: f32, top: f32, h: 
         format!("No {noun} matches \"{inner}\"")
     };
     let tw = fonts.body.measure(&title);
-    c.text(&fonts.body, (cx - tw as f32 / 2.0) as i32, (cy - f(4.0)) as i32, &title, T.bone, true, None, 0);
+    c.text(
+        &fonts.body,
+        (cx - tw as f32 / 2.0) as i32,
+        (cy - f(4.0)) as i32,
+        &title,
+        T.bone,
+        true,
+        None,
+        0,
+    );
     let sub = "Check the spelling, or clear the search.";
     let sw = fonts.help.measure(sub);
-    c.text(&fonts.help, (cx - sw as f32 / 2.0) as i32, (cy + f(26.0)) as i32, sub, T.mist, true, None, 0);
+    c.text(
+        &fonts.help,
+        (cx - sw as f32 / 2.0) as i32,
+        (cy + f(26.0)) as i32,
+        sub,
+        T.mist,
+        true,
+        None,
+        0,
+    );
     let chip = "Clear search";
     let cw = fonts.bold.measure(chip) as f32 + f(28.0);
-    c.rrect_outline(cx - cw / 2.0, cy + f(46.0), cw, f(28.0), f(14.0), stroke(1.5), T.ecto);
+    c.rrect_outline(
+        cx - cw / 2.0,
+        cy + f(46.0),
+        cw,
+        f(28.0),
+        f(14.0),
+        stroke(1.5),
+        T.ecto,
+    );
     let chw = fonts.bold.measure(chip);
-    c.text(&fonts.bold, (cx - chw as f32 / 2.0) as i32, (cy + f(66.0)) as i32, chip, T.ecto, false, None, 0);
+    c.text(
+        &fonts.bold,
+        (cx - chw as f32 / 2.0) as i32,
+        (cy + f(66.0)) as i32,
+        chip,
+        T.ecto,
+        false,
+        None,
+        0,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -847,9 +1184,24 @@ fn draw_row(
 ) {
     let f = |v: f32| v * s;
     if r.group_header {
-        c.text(&fonts.bold, (ox + f(20.0)) as i32, (y + f(28.0)) as i32, &r.label, T.mist, true, None, 0);
+        c.text(
+            &fonts.bold,
+            (ox + f(20.0)) as i32,
+            (y + f(28.0)) as i32,
+            &r.label,
+            T.mist,
+            true,
+            None,
+            0,
+        );
         let lw = fonts.bold.measure(&r.label) as f32;
-        c.fill((ox + f(20.0) + lw + f(8.0)) as i32, (y + rowh / 2.0) as i32, (ox + pw - f(28.0)) as i32, (y + rowh / 2.0) as i32 + 1, fade(T.stroke, 0.8));
+        c.fill(
+            (ox + f(20.0) + lw + f(8.0)) as i32,
+            (y + rowh / 2.0) as i32,
+            (ox + pw - f(28.0)) as i32,
+            (y + rowh / 2.0) as i32 + 1,
+            fade(T.stroke, 0.8),
+        );
         return;
     }
     let warn = selected_layer && is_highlight && !r.enabled;
@@ -857,8 +1209,23 @@ fn draw_row(
     if selected_layer {
         let col = if warn { T.sodium } else { T.ecto };
         let a = if pressed { 0.30 } else { 0.16 };
-        c.rrect_fill(ox + f(8.0), y + f(2.0), f(458.0), f(36.0), f(T.radius_plate), fade(col, a));
-        c.rrect_outline(ox + f(8.0), y + f(2.0), f(458.0), f(36.0), f(T.radius_plate), stroke(1.0), fade(col, 0.50));
+        c.rrect_fill(
+            ox + f(8.0),
+            y + f(2.0),
+            f(458.0),
+            f(36.0),
+            f(T.radius_plate),
+            fade(col, a),
+        );
+        c.rrect_outline(
+            ox + f(8.0),
+            y + f(2.0),
+            f(458.0),
+            f(36.0),
+            f(T.radius_plate),
+            stroke(1.0),
+            fade(col, 0.50),
+        );
         let bar_w = if pressed { f(5.0) } else { f(3.5) };
         c.rrect_fill(ox + f(13.0), y + f(10.0), bar_w, f(20.0), f(1.75), col);
     }
@@ -885,8 +1252,21 @@ fn draw_row(
             let w = fonts.body.glyph(*ch).map(|g| g.advance).unwrap_or(0);
             if r.match_ranges.iter().any(|&(a, b)| start < b && byte > a) && acc + w <= maxw {
                 let hx = tx + acc;
-                c.rrect_fill(hx as f32, y + f(8.0), w as f32, f(24.0), f(4.0), fade(T.sodium, 0.34));
-                c.fill(hx, (y + f(8.0) + f(24.0) - f(2.0)) as i32, hx + w, (y + f(8.0) + f(24.0)) as i32, T.sodium);
+                c.rrect_fill(
+                    hx as f32,
+                    y + f(8.0),
+                    w as f32,
+                    f(24.0),
+                    f(4.0),
+                    fade(T.sodium, 0.34),
+                );
+                c.fill(
+                    hx,
+                    (y + f(8.0) + f(24.0) - f(2.0)) as i32,
+                    hx + w,
+                    (y + f(8.0) + f(24.0)) as i32,
+                    T.sodium,
+                );
             }
             acc += w;
             let _ = i;
@@ -896,15 +1276,60 @@ fn draw_row(
         }
     }
     c.text(&fonts.body, tx, ty, &label, fg, true, None, 0);
+    let lw = fonts.body.measure(&label) as f32;
+    star(c, r.badge, tx as f32 + lw + f(10.0), y + f(19.0), f(5.5));
     if let Some(chip) = &r.chip {
         draw_chip(c, fonts, ox + pw - f(28.0) - right_w, y, chip, s, stroke);
     }
-    draw_right(c, fonts, r, selected_layer, is_highlight, r.enabled, ox, y, rowh, pw, s, stroke, fg);
+    draw_right(
+        c,
+        fonts,
+        r,
+        selected_layer,
+        is_highlight,
+        r.enabled,
+        ox,
+        y,
+        rowh,
+        pw,
+        s,
+        stroke,
+        fg,
+    );
+}
+
+/// Green: new and checked; orange: new, test it in the game.
+const STAR_NEW: Colour = [120, 220, 110, 255];
+const STAR_TEST: Colour = [255, 140, 50, 255];
+
+/// A five-pointed star drawn from triangles (no glyph needed), centred at (`cx`, `cy`), `r` to its points.
+fn star(c: &mut Canvas, badge: crate::model::Badge, cx: f32, cy: f32, r: f32) {
+    let col = match badge {
+        crate::model::Badge::None => return,
+        crate::model::Badge::New => STAR_NEW,
+        crate::model::Badge::NewTest => STAR_TEST,
+    };
+    let at = |k: usize, rad: f32| {
+        let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::PI / 5.0;
+        [cx + rad * a.cos(), cy + rad * a.sin()]
+    };
+    for k in 0..10 {
+        let (r0, r1) = if k % 2 == 0 {
+            (r, r * 0.45)
+        } else {
+            (r * 0.45, r)
+        };
+        c.tri([cx, cy], at(k, r0), at(k + 1, r1), col);
+    }
 }
 
 fn right_width(fonts: &Fonts, r: &crate::model::Row, s: f32) -> f32 {
     let f = |v: f32| v * s;
-    let chip = r.chip.as_ref().map(|t| fonts.bold.measure(t) as f32 + f(36.0)).unwrap_or(0.0);
+    let chip = r
+        .chip
+        .as_ref()
+        .map(|t| fonts.bold.measure(t) as f32 + f(36.0))
+        .unwrap_or(0.0);
     let w = match &r.right {
         Right::Nothing => 0.0,
         Right::Submenu => f(16.0),
@@ -917,7 +1342,15 @@ fn right_width(fonts: &Fonts, r: &crate::model::Row, s: f32) -> f32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_chip(c: &mut Canvas, fonts: &Fonts, right: f32, y: f32, text: &str, s: f32, stroke: &impl Fn(f32) -> f32) {
+fn draw_chip(
+    c: &mut Canvas,
+    fonts: &Fonts,
+    right: f32,
+    y: f32,
+    text: &str,
+    s: f32,
+    stroke: &impl Fn(f32) -> f32,
+) {
     let f = |v: f32| v * s;
     let tw = fonts.bold.measure(text) as f32;
     let w = tw + f(28.0);
@@ -925,9 +1358,28 @@ fn draw_chip(c: &mut Canvas, fonts: &Fonts, right: f32, y: f32, text: &str, s: f
     let cy = y + f(20.0);
     c.rrect_outline(x, cy - f(11.0), w, f(22.0), f(11.0), stroke(1.5), T.ecto);
     // tick
-    c.line([x + f(8.0), cy], [x + f(11.0), cy + f(3.0)], 1.6 * s, T.ecto);
-    c.line([x + f(11.0), cy + f(3.0)], [x + f(16.0), cy - f(4.0)], 1.6 * s, T.ecto);
-    c.text(&fonts.bold, (x + f(20.0)) as i32, (y + f(26.0)) as i32, text, T.ecto, true, None, 0);
+    c.line(
+        [x + f(8.0), cy],
+        [x + f(11.0), cy + f(3.0)],
+        1.6 * s,
+        T.ecto,
+    );
+    c.line(
+        [x + f(11.0), cy + f(3.0)],
+        [x + f(16.0), cy - f(4.0)],
+        1.6 * s,
+        T.ecto,
+    );
+    c.text(
+        &fonts.bold,
+        (x + f(20.0)) as i32,
+        (y + f(26.0)) as i32,
+        text,
+        T.ecto,
+        true,
+        None,
+        0,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -953,14 +1405,25 @@ fn draw_right(
         Right::Nothing => {
             if selected_layer && is_highlight && enabled && !r.group_header {
                 // run triangle
-                c.tri([right - f(10.0), cy - f(7.0)], [right, cy], [right - f(10.0), cy + f(7.0)], T.ecto);
+                c.tri(
+                    [right - f(10.0), cy - f(7.0)],
+                    [right, cy],
+                    [right - f(10.0), cy + f(7.0)],
+                    T.ecto,
+                );
             }
             if !enabled {
                 info_icon(c, right - f(10.0), cy, s);
             }
         }
         Right::Submenu => {
-            let col = if !enabled { T.fog } else if selected_layer { T.white } else { T.mist };
+            let col = if !enabled {
+                T.fog
+            } else if selected_layer {
+                T.white
+            } else {
+                T.mist
+            };
             chevron(c, right - f(5.0), cy, 'r', col, f(5.0), stroke(2.0));
         }
         Right::Toggle(on) => {
@@ -974,8 +1437,18 @@ fn draw_right(
                 c.circle_fill(x + f(40.0) - f(11.0), cy, f(7.5), T.on_ecto);
                 // tick inside knob
                 let kx = x + f(29.0);
-                c.line([kx - f(3.0), cy], [kx - f(0.5), cy + f(3.0)], 1.8 * s, T.ecto);
-                c.line([kx - f(0.5), cy + f(3.0)], [kx + f(4.0), cy - f(3.5)], 1.8 * s, T.ecto);
+                c.line(
+                    [kx - f(3.0), cy],
+                    [kx - f(0.5), cy + f(3.0)],
+                    1.8 * s,
+                    T.ecto,
+                );
+                c.line(
+                    [kx - f(0.5), cy + f(3.0)],
+                    [kx + f(4.0), cy - f(3.5)],
+                    1.8 * s,
+                    T.ecto,
+                );
             } else {
                 c.rrect_fill(x, y0, f(40.0), f(22.0), f(11.0), T.off_track);
                 c.rrect_outline(x, y0, f(40.0), f(22.0), f(11.0), stroke(1.5), T.stroke);
@@ -1004,18 +1477,52 @@ fn draw_right(
                 }
             }
             let vw = fonts.body.measure(text);
-            let vc = if selected_layer && is_highlight { T.ecto } else { fg };
-            c.text(&fonts.body, (ox + pw - f(16.0)) as i32 - vw, (y + f(28.0)) as i32, text, vc, true, None, 0);
+            let vc = if selected_layer && is_highlight {
+                T.ecto
+            } else {
+                fg
+            };
+            c.text(
+                &fonts.body,
+                (ox + pw - f(16.0)) as i32 - vw,
+                (y + f(28.0)) as i32,
+                text,
+                vc,
+                true,
+                None,
+                0,
+            );
         }
         Right::Value(v) => {
             let col = if !enabled { T.fog } else { fg };
             if enabled {
-                let tcol = if selected_layer { T.ecto } else { fade(T.mist, 0.55) };
-                chevron(c, right - fonts.body.measure(v) as f32 - f(16.0), cy, 'l', tcol, f(4.0), stroke(2.0));
+                let tcol = if selected_layer {
+                    T.ecto
+                } else {
+                    fade(T.mist, 0.55)
+                };
+                chevron(
+                    c,
+                    right - fonts.body.measure(v) as f32 - f(16.0),
+                    cy,
+                    'l',
+                    tcol,
+                    f(4.0),
+                    stroke(2.0),
+                );
                 chevron(c, right - f(4.0), cy, 'r', tcol, f(4.0), stroke(2.0));
             }
             let vw = fonts.body.measure(v);
-            c.text(&fonts.body, (right - f(12.0)) as i32 - vw, (y + f(28.0)) as i32, v, col, true, None, 0);
+            c.text(
+                &fonts.body,
+                (right - f(12.0)) as i32 - vw,
+                (y + f(28.0)) as i32,
+                v,
+                col,
+                true,
+                None,
+                0,
+            );
         }
         Right::Segment { opts, index } => {
             let seg_w = f(92.0);
@@ -1024,7 +1531,19 @@ fn draw_right(
             let x0 = right - total;
             let y0 = cy - h / 2.0;
             c.rrect_fill(x0, y0, total, h, h / 2.0, T.raised);
-            c.rrect_outline(x0, y0, total, h, h / 2.0, stroke(1.5), if selected_layer && is_highlight { T.ecto } else { T.stroke });
+            c.rrect_outline(
+                x0,
+                y0,
+                total,
+                h,
+                h / 2.0,
+                stroke(1.5),
+                if selected_layer && is_highlight {
+                    T.ecto
+                } else {
+                    T.stroke
+                },
+            );
             let i = (*index).min(opts.len().saturating_sub(1));
             let ax = x0 + seg_w * i as f32 + f(3.0);
             c.rrect_fill(ax, y0 + f(3.0), seg_w - f(6.0), f(24.0), f(12.0), T.ecto);
@@ -1032,7 +1551,16 @@ fn draw_right(
                 let col = if k == i { T.on_ecto } else { T.mist };
                 let lw = fonts.bold.measure(lab);
                 let cx = x0 + seg_w * k as f32 + seg_w / 2.0 - lw as f32 / 2.0;
-                c.text(&fonts.bold, cx as i32, (y + f(26.0)) as i32, lab, col, k != i, None, 0);
+                c.text(
+                    &fonts.bold,
+                    cx as i32,
+                    (y + f(26.0)) as i32,
+                    lab,
+                    col,
+                    k != i,
+                    None,
+                    0,
+                );
             }
         }
     }
@@ -1045,7 +1573,16 @@ fn info_icon(c: &mut Canvas, cx: f32, cy: f32, s: f32) {
     c.circle_fill(cx, cy - 6.0 * s, 1.3 * s, T.fog);
 }
 
-fn draw_scrollbar(c: &mut Canvas, view: &View, ox: f32, rows_top: f32, rowh: f32, shown: usize, pw: f32, s: f32) {
+fn draw_scrollbar(
+    c: &mut Canvas,
+    view: &View,
+    ox: f32,
+    rows_top: f32,
+    rowh: f32,
+    shown: usize,
+    pw: f32,
+    s: f32,
+) {
     if !view.more_above && !view.more_below {
         return;
     }
@@ -1064,8 +1601,19 @@ fn draw_scrollbar(c: &mut Canvas, view: &View, ox: f32, rows_top: f32, rowh: f32
     let frac = n_vis as f32 / n as f32;
     let th = (track_h * frac).max(f(24.0)).min(track_h);
     let max_off = (track_h - th).max(0.0);
-    let t = if n <= n_vis { 0.0 } else { view.scroll as f32 / (n - n_vis) as f32 };
-    c.rrect_fill(x, y + max_off * t.clamp(0.0, 1.0), f(4.0), th, f(2.0), fade(T.ecto, 0.90));
+    let t = if n <= n_vis {
+        0.0
+    } else {
+        view.scroll as f32 / (n - n_vis) as f32
+    };
+    c.rrect_fill(
+        x,
+        y + max_off * t.clamp(0.0, 1.0),
+        f(4.0),
+        th,
+        f(2.0),
+        fade(T.ecto, 0.90),
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1081,7 +1629,17 @@ fn draw_footer(
     stroke: &impl Fn(f32) -> f32,
 ) {
     let f = |v: f32| v * s;
-    c.rrect_fill(ox, y, pw, h, 0.0, fade(T.ink_deep, 0.94 * (view.footer_fade).clamp(0.0, 1.0).max(0.5)));
+    c.rrect_fill(
+        ox,
+        y,
+        pw,
+        h,
+        0.0,
+        fade(
+            T.ink_deep,
+            0.94 * (view.footer_fade).clamp(0.0, 1.0).max(0.5),
+        ),
+    );
     let kind = view.footer_kind;
     let tint = match kind {
         FooterKind::Help | FooterKind::Working => None,
@@ -1092,11 +1650,25 @@ fn draw_footer(
     let fade_a = view.footer_fade.clamp(0.0, 1.0);
     if let Some(col) = tint {
         c.rrect_fill(ox, y, pw, h, 0.0, fade(col, 0.14 * fade_a));
-        c.fill(ox as i32, y as i32, ox as i32 + f(4.0) as i32, (y + h) as i32, fade(col, fade_a));
+        c.fill(
+            ox as i32,
+            y as i32,
+            ox as i32 + f(4.0) as i32,
+            (y + h) as i32,
+            fade(col, fade_a),
+        );
         status_icon(c, kind, ox + f(30.0), y + h / 2.0, col, s);
     }
-    let text_x = if tint.is_some() { ox + f(54.0) } else { ox + f(16.0) };
-    let width = if tint.is_some() { f(412.0) } else { pw - f(32.0) };
+    let text_x = if tint.is_some() {
+        ox + f(54.0)
+    } else {
+        ox + f(16.0)
+    };
+    let width = if tint.is_some() {
+        f(412.0)
+    } else {
+        pw - f(32.0)
+    };
     let mut lines = wrap(&fonts.help, &view.footer, width as i32);
     if lines.len() > 2 {
         if let Some(last) = lines.get_mut(1) {
@@ -1108,17 +1680,51 @@ fn draw_footer(
     match lines.len() {
         0 => {}
         1 => {
-            c.text(&fonts.help, text_x as i32, (y + f(36.0)) as i32, &lines[0], fade(col, fade_a), true, None, 0);
+            c.text(
+                &fonts.help,
+                text_x as i32,
+                (y + f(36.0)) as i32,
+                &lines[0],
+                fade(col, fade_a),
+                true,
+                None,
+                0,
+            );
         }
         _ => {
-            c.text(&fonts.help, text_x as i32, (y + f(28.0)) as i32, &lines[0], fade(col, fade_a), true, None, 0);
-            c.text(&fonts.help, text_x as i32, (y + f(52.0)) as i32, &lines[1], fade(col, fade_a), true, None, 0);
+            c.text(
+                &fonts.help,
+                text_x as i32,
+                (y + f(28.0)) as i32,
+                &lines[0],
+                fade(col, fade_a),
+                true,
+                None,
+                0,
+            );
+            c.text(
+                &fonts.help,
+                text_x as i32,
+                (y + f(52.0)) as i32,
+                &lines[1],
+                fade(col, fade_a),
+                true,
+                None,
+                0,
+            );
         }
     }
     if matches!(kind, FooterKind::Error | FooterKind::Warn)
         && let Some(p) = view.footer_progress
     {
-        c.rrect_fill(ox, y + h - f(3.0), pw * p.clamp(0.0, 1.0), f(3.0), 0.0, fade(tint.unwrap_or(T.signal), fade_a));
+        c.rrect_fill(
+            ox,
+            y + h - f(3.0),
+            pw * p.clamp(0.0, 1.0),
+            f(3.0),
+            0.0,
+            fade(tint.unwrap_or(T.signal), fade_a),
+        );
     }
     let _ = stroke;
 }
@@ -1127,22 +1733,59 @@ fn status_icon(c: &mut Canvas, kind: FooterKind, cx: f32, cy: f32, col: Colour, 
     match kind {
         FooterKind::Error => {
             c.circle_fill(cx, cy, 10.0 * s, col);
-            c.line([cx - 4.0 * s, cy - 4.0 * s], [cx + 4.0 * s, cy + 4.0 * s], 2.2 * s, T.on_ecto);
-            c.line([cx + 4.0 * s, cy - 4.0 * s], [cx - 4.0 * s, cy + 4.0 * s], 2.2 * s, T.on_ecto);
+            c.line(
+                [cx - 4.0 * s, cy - 4.0 * s],
+                [cx + 4.0 * s, cy + 4.0 * s],
+                2.2 * s,
+                T.on_ecto,
+            );
+            c.line(
+                [cx + 4.0 * s, cy - 4.0 * s],
+                [cx - 4.0 * s, cy + 4.0 * s],
+                2.2 * s,
+                T.on_ecto,
+            );
         }
         FooterKind::Warn => {
-            c.tri([cx, cy - 10.0 * s], [cx + 11.0 * s, cy + 8.0 * s], [cx - 11.0 * s, cy + 8.0 * s], col);
-            c.rrect_fill(cx - 1.1 * s, cy - 3.5 * s, 2.2 * s, 7.0 * s, 1.0 * s, T.on_ecto);
+            c.tri(
+                [cx, cy - 10.0 * s],
+                [cx + 11.0 * s, cy + 8.0 * s],
+                [cx - 11.0 * s, cy + 8.0 * s],
+                col,
+            );
+            c.rrect_fill(
+                cx - 1.1 * s,
+                cy - 3.5 * s,
+                2.2 * s,
+                7.0 * s,
+                1.0 * s,
+                T.on_ecto,
+            );
             c.circle_fill(cx, cy + 5.4 * s, 1.3 * s, T.on_ecto);
         }
         FooterKind::Success => {
             c.circle_fill(cx, cy, 10.0 * s, col);
-            c.line([cx - 4.5 * s, cy], [cx - 1.0 * s, cy + 4.0 * s], 2.2 * s, T.on_ecto);
-            c.line([cx - 1.0 * s, cy + 4.0 * s], [cx + 5.0 * s, cy - 4.0 * s], 2.2 * s, T.on_ecto);
+            c.line(
+                [cx - 4.5 * s, cy],
+                [cx - 1.0 * s, cy + 4.0 * s],
+                2.2 * s,
+                T.on_ecto,
+            );
+            c.line(
+                [cx - 1.0 * s, cy + 4.0 * s],
+                [cx + 5.0 * s, cy - 4.0 * s],
+                2.2 * s,
+                T.on_ecto,
+            );
         }
         FooterKind::Working => {
             for i in 0..3 {
-                c.circle_fill(cx - 8.0 * s + i as f32 * 8.0 * s, cy, 2.2 * s, fade(T.mist, 0.6));
+                c.circle_fill(
+                    cx - 8.0 * s + i as f32 * 8.0 * s,
+                    cy,
+                    2.2 * s,
+                    fade(T.mist, 0.6),
+                );
             }
         }
         FooterKind::Help => {}
@@ -1167,7 +1810,11 @@ fn draw_hints(
     let cy = y + h / 2.0;
     let mut x = ox + f(12.0);
     let mode = if anim.hint_pad { "pad" } else { "kb" };
-    let kind = if anim.hint_pad && view.hint == HintMode::Search { HintMode::List } else { view.hint };
+    let kind = if anim.hint_pad && view.hint == HintMode::Search {
+        HintMode::List
+    } else {
+        view.hint
+    };
     if mode == "kb" {
         match kind {
             HintMode::Search => {
@@ -1230,11 +1877,29 @@ fn draw_hints(
 
 fn label_hint(c: &mut Canvas, fonts: &Fonts, x: f32, cy: f32, text: &str, s: f32) -> f32 {
     let w = fonts.bold.measure(text);
-    c.text(&fonts.bold, x as i32, (cy + 6.0 * s / 2.0) as i32, text, T.mist, true, None, 0);
+    c.text(
+        &fonts.bold,
+        x as i32,
+        (cy + 6.0 * s / 2.0) as i32,
+        text,
+        T.mist,
+        true,
+        None,
+        0,
+    );
     x + w as f32
 }
 
-fn keycap(c: &mut Canvas, fonts: &Fonts, x: f32, cy: f32, text: &str, arrow: Option<char>, s: f32, stroke: &impl Fn(f32) -> f32) -> f32 {
+fn keycap(
+    c: &mut Canvas,
+    fonts: &Fonts,
+    x: f32,
+    cy: f32,
+    text: &str,
+    arrow: Option<char>,
+    s: f32,
+    stroke: &impl Fn(f32) -> f32,
+) -> f32 {
     let h = 24.0 * s;
     let w = if arrow.is_some() {
         h
@@ -1246,15 +1911,40 @@ fn keycap(c: &mut Canvas, fonts: &Fonts, x: f32, cy: f32, text: &str, arrow: Opt
     c.rrect_outline(x, y, w, h, 6.0 * s, stroke(1.4), T.stroke);
     if let Some(d) = arrow {
         let (p0, p1, p2) = match d {
-            'u' => ([x + w / 2.0, cy - 5.0 * s], [x + w / 2.0 + 5.0 * s, cy + 4.0 * s], [x + w / 2.0 - 5.0 * s, cy + 4.0 * s]),
-            'd' => ([x + w / 2.0, cy + 5.0 * s], [x + w / 2.0 + 5.0 * s, cy - 4.0 * s], [x + w / 2.0 - 5.0 * s, cy - 4.0 * s]),
-            'l' => ([x + w / 2.0 - 5.0 * s, cy], [x + w / 2.0 + 4.0 * s, cy - 5.0 * s], [x + w / 2.0 + 4.0 * s, cy + 5.0 * s]),
-            _ => ([x + w / 2.0 + 5.0 * s, cy], [x + w / 2.0 - 4.0 * s, cy - 5.0 * s], [x + w / 2.0 - 4.0 * s, cy + 5.0 * s]),
+            'u' => (
+                [x + w / 2.0, cy - 5.0 * s],
+                [x + w / 2.0 + 5.0 * s, cy + 4.0 * s],
+                [x + w / 2.0 - 5.0 * s, cy + 4.0 * s],
+            ),
+            'd' => (
+                [x + w / 2.0, cy + 5.0 * s],
+                [x + w / 2.0 + 5.0 * s, cy - 4.0 * s],
+                [x + w / 2.0 - 5.0 * s, cy - 4.0 * s],
+            ),
+            'l' => (
+                [x + w / 2.0 - 5.0 * s, cy],
+                [x + w / 2.0 + 4.0 * s, cy - 5.0 * s],
+                [x + w / 2.0 + 4.0 * s, cy + 5.0 * s],
+            ),
+            _ => (
+                [x + w / 2.0 + 5.0 * s, cy],
+                [x + w / 2.0 - 4.0 * s, cy - 5.0 * s],
+                [x + w / 2.0 - 4.0 * s, cy + 5.0 * s],
+            ),
         };
         c.tri(p0, p1, p2, T.bone);
     } else {
         let tw = fonts.bold.measure(text);
-        c.text(&fonts.bold, (x + (w - tw as f32) / 2.0) as i32, (cy + 5.0 * s) as i32, text, T.bone, true, None, 0);
+        c.text(
+            &fonts.bold,
+            (x + (w - tw as f32) / 2.0) as i32,
+            (cy + 5.0 * s) as i32,
+            text,
+            T.bone,
+            true,
+            None,
+            0,
+        );
     }
     x + w + 2.0 * s
 }
@@ -1270,7 +1960,16 @@ fn padbtn(c: &mut Canvas, fonts: &Fonts, x: f32, cy: f32, letter: char, s: f32) 
     c.circle_fill(x + r, cy, r, col);
     let t = letter.to_string();
     let tw = fonts.bold.measure(&t);
-    c.text(&fonts.bold, (x + r - tw as f32 / 2.0) as i32, (cy + 5.0 * s) as i32, &t, T.on_ecto, false, None, 0);
+    c.text(
+        &fonts.bold,
+        (x + r - tw as f32 / 2.0) as i32,
+        (cy + 5.0 * s) as i32,
+        &t,
+        T.on_ecto,
+        false,
+        None,
+        0,
+    );
     x + r * 2.0
 }
 
@@ -1280,7 +1979,16 @@ fn pill(c: &mut Canvas, fonts: &Fonts, x: f32, cy: f32, text: &str, s: f32) -> f
     c.rrect_fill(x, cy - h / 2.0, w, h, h / 2.0, T.raised);
     c.rrect_outline(x, cy - h / 2.0, w, h, h / 2.0, 1.2 * s, T.stroke);
     let tw = fonts.bold.measure(text);
-    c.text(&fonts.bold, (x + (w - tw as f32) / 2.0) as i32, (cy + 5.0 * s) as i32, text, T.bone, true, None, 0);
+    c.text(
+        &fonts.bold,
+        (x + (w - tw as f32) / 2.0) as i32,
+        (cy + 5.0 * s) as i32,
+        text,
+        T.bone,
+        true,
+        None,
+        0,
+    );
     x + w
 }
 
@@ -1288,8 +1996,22 @@ fn dpad(c: &mut Canvas, x: f32, cy: f32, adjust: bool, s: f32) -> f32 {
     let size = 24.0 * s;
     let arm = 8.0 * s;
     let cx = x + size / 2.0;
-    c.rrect_fill(cx - arm / 2.0, cy - size / 2.0, arm, size, 2.0 * s, T.raised);
-    c.rrect_fill(cx - size / 2.0, cy - arm / 2.0, size, arm, 2.0 * s, T.raised);
+    c.rrect_fill(
+        cx - arm / 2.0,
+        cy - size / 2.0,
+        arm,
+        size,
+        2.0 * s,
+        T.raised,
+    );
+    c.rrect_fill(
+        cx - size / 2.0,
+        cy - arm / 2.0,
+        size,
+        arm,
+        2.0 * s,
+        T.raised,
+    );
     let lit = T.ecto;
     if adjust {
         c.rrect_fill(cx - size / 2.0, cy - arm / 2.0, size, arm, 2.0 * s, lit);
@@ -1300,7 +2022,12 @@ fn dpad(c: &mut Canvas, x: f32, cy: f32, adjust: bool, s: f32) -> f32 {
 }
 
 /// Straight RGBA to a PNG file (for previews on the box).
-pub fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -> std::io::Result<()> {
+pub fn write_png(
+    path: &std::path::Path,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> std::io::Result<()> {
     use std::io::Write;
     let mut f = std::fs::File::create(path)?;
     let mut raw = Vec::with_capacity((width as usize + 1) * height as usize + rgba.len());
@@ -1363,19 +2090,27 @@ fn crc32() -> Crc32 {
     Crc32 { v: 0xffff_ffff }
 }
 
-struct Crc32 { v: u32 }
+struct Crc32 {
+    v: u32,
+}
 impl Crc32 {
     fn update(&mut self, data: &[u8]) {
         let mut v = self.v;
         for &b in data {
             v ^= u32::from(b);
             for _ in 0..8 {
-                v = if v & 1 != 0 { (v >> 1) ^ 0xEDB8_8320 } else { v >> 1 };
+                v = if v & 1 != 0 {
+                    (v >> 1) ^ 0xEDB8_8320
+                } else {
+                    v >> 1
+                };
             }
         }
         self.v = v;
     }
-    fn finish(self) -> u32 { !self.v }
+    fn finish(self) -> u32 {
+        !self.v
+    }
 }
 
 #[cfg(test)]
@@ -1390,24 +2125,67 @@ mod tests {
             crumb: None,
             counter: "2 / 16".into(),
             rows: vec![
-                Row { label: "Heal".into(), right: Right::Nothing, enabled: true, group_header: false, chip: None, match_ranges: vec![] },
-                Row { label: "Invincible".into(), right: Right::Toggle(true), enabled: true, group_header: false, chip: None, match_ranges: vec![] },
-                Row { label: "Wanted level".into(), right: Right::Slider { frac: 0.4, ticks: 5, text: "2".into() }, enabled: true, group_header: false, chip: None, match_ranges: vec![] },
+                Row {
+                    label: "Heal".into(),
+                    right: Right::Nothing,
+                    enabled: true,
+                    group_header: false,
+                    chip: None,
+                    match_ranges: vec![],
+                    badge: Default::default(),
+                },
+                Row {
+                    label: "Invincible".into(),
+                    right: Right::Toggle(true),
+                    enabled: true,
+                    group_header: false,
+                    chip: None,
+                    match_ranges: vec![],
+                    badge: Default::default(),
+                },
+                Row {
+                    label: "Wanted level".into(),
+                    right: Right::Slider {
+                        frac: 0.4,
+                        ticks: 5,
+                        text: "2".into(),
+                    },
+                    enabled: true,
+                    group_header: false,
+                    chip: None,
+                    match_ranges: vec![],
+                    badge: Default::default(),
+                },
             ],
             highlight: 1,
             more_above: false,
             more_below: true,
-            footer: "Some help that is long enough to be wrapped onto a second line of the box".into(),
+            footer: "Some help that is long enough to be wrapped onto a second line of the box"
+                .into(),
             footer_kind: FooterKind::Help,
             footer_warns: false,
             depth: 0,
             page: 0,
             scroll: 0,
             search: None,
-            tabs: ["Player", "Character", "Weapons", "Vehicles", "Boats", "Aircraft", "Teleport", "World", "Settings"]
-                .into_iter()
-                .map(|name| crate::model::TabView { name, enabled: true })
-                .collect(),
+            tabs: [
+                "Player",
+                "Character",
+                "Weapons",
+                "Vehicles",
+                "Boats",
+                "Aircraft",
+                "Teleport",
+                "World",
+                "Settings",
+            ]
+            .into_iter()
+            .map(|name| crate::model::TabView {
+                name,
+                enabled: true,
+                badge: Default::default(),
+            })
+            .collect(),
             tab: 0,
             hint: HintMode::List,
             ready: true,
@@ -1431,7 +2209,11 @@ mod tests {
         assert_eq!(one.row_height, 40);
         assert_eq!(one.rows, 3);
         assert_eq!(one.highlight, 1);
-        assert!(one.rows_top > 140 && one.rows_top < 200, "rows_top {}", one.rows_top);
+        assert!(
+            one.rows_top > 140 && one.rows_top < 200,
+            "rows_top {}",
+            one.rows_top
+        );
         assert_eq!(one.pixels.len(), (one.width * 2 * one.height * 4) as usize);
     }
 
@@ -1444,7 +2226,10 @@ mod tests {
         let plate = at(&l, 1, x, y);
         assert!(dark[3] > 100, "unselected backing {dark:?}");
         // Selected plate is ecto-tinted: green/blue up, little red, alpha visible.
-        assert!(plate[1] > plate[0] && plate[2] > 40 && plate[3] > 40, "selected plate {plate:?}");
+        assert!(
+            plate[1] > plate[0] && plate[2] > 40 && plate[3] > 40,
+            "selected plate {plate:?}"
+        );
         // No purple banner: a pixel in the header is cold (blue-black), not purple.
         let h = at(&l, 0, 10, 10);
         assert!(h[2] >= h[0] || h[3] < 40, "header {h:?}");
@@ -1457,7 +2242,10 @@ mod tests {
         let g = |x: u32, y: u32| rgb[((y * l.width + x) * 4 + 1) as usize];
         let y_sel = l.band_top() + 8;
         let y_un = l.rows_top + 8;
-        assert!(g(200, y_sel) > g(200, y_un), "selected row should be greener than an unselected one");
+        assert!(
+            g(200, y_sel) > g(200, y_un),
+            "selected row should be greener than an unselected one"
+        );
     }
 
     #[test]

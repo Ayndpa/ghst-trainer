@@ -26,7 +26,13 @@ pub fn read(address: usize, out: &mut [u8]) -> bool {
     let mut got = 0usize;
     // SAFETY: a read of the own process into a buffer of `out.len()` bytes.
     let ok = unsafe {
-        ReadProcessMemory(GetCurrentProcess(), address, out.as_mut_ptr(), out.len(), &mut got)
+        ReadProcessMemory(
+            GetCurrentProcess(),
+            address,
+            out.as_mut_ptr(),
+            out.len(),
+            &mut got,
+        )
     };
     ok != 0 && got == out.len()
 }
@@ -46,7 +52,13 @@ pub fn write(address: usize, data: &[u8]) -> bool {
     let mut put = 0usize;
     // SAFETY: a write into the own process from a buffer of `data.len()` bytes.
     let ok = unsafe {
-        WriteProcessMemory(GetCurrentProcess(), address, data.as_ptr(), data.len(), &mut put)
+        WriteProcessMemory(
+            GetCurrentProcess(),
+            address,
+            data.as_ptr(),
+            data.len(),
+            &mut put,
+        )
     };
     ok != 0 && put == data.len()
 }

@@ -28,16 +28,30 @@ pub struct Chord {
 
 impl Chord {
     pub const fn key(vk: u8) -> Chord {
-        Chord { vk, shift: false, ctrl: false, alt: false }
+        Chord {
+            vk,
+            shift: false,
+            ctrl: false,
+            alt: false,
+        }
     }
     pub const fn shift(vk: u8) -> Chord {
-        Chord { vk, shift: true, ctrl: false, alt: false }
+        Chord {
+            vk,
+            shift: true,
+            ctrl: false,
+            alt: false,
+        }
     }
 
     /// Text such as `Shift+F12`.
     pub fn name(self) -> String {
         let mut s = String::new();
-        for (on, m) in [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")] {
+        for (on, m) in [
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+        ] {
             if on {
                 s.push_str(m);
             }
@@ -48,7 +62,10 @@ impl Chord {
 
     /// Whether `down` says this chord is held: the key and exactly its modifiers.
     pub fn held(self, down: &impl Fn(u8) -> bool) -> bool {
-        down(self.vk) && down(VK_SHIFT) == self.shift && down(VK_CONTROL) == self.ctrl && down(VK_MENU) == self.alt
+        down(self.vk)
+            && down(VK_SHIFT) == self.shift
+            && down(VK_CONTROL) == self.ctrl
+            && down(VK_MENU) == self.alt
     }
 }
 
@@ -90,7 +107,9 @@ pub fn parse_chord(text: &str) -> Result<Chord, String> {
     } else if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() {
         k.as_bytes()[0]
     } else {
-        return Err(format!("{key:?} is not a key GHST Trainer knows (F1-F24, A-Z, 0-9, Num0-Num9 or 0x..)"));
+        return Err(format!(
+            "{key:?} is not a key GHST Trainer knows (F1-F24, A-Z, 0-9, Num0-Num9 or 0x..)"
+        ));
     };
     if chord.vk == 0 {
         return Err("key 0".into());
@@ -101,7 +120,10 @@ pub fn parse_chord(text: &str) -> Result<Chord, String> {
 /// Why `chord` cannot be a hotkey, if it cannot.
 pub fn refused(chord: Chord) -> Option<String> {
     if VICTORY_KEYS.contains(&chord.vk) {
-        return Some(format!("{} is VIctory-NVIDIA's own key", key_name(chord.vk)));
+        return Some(format!(
+            "{} is VIctory-NVIDIA's own key",
+            key_name(chord.vk)
+        ));
     }
     if KEYS.iter().any(|(vk, _)| *vk == chord.vk) {
         return Some(format!("{} is one of the menu's keys", key_name(chord.vk)));
@@ -124,15 +146,69 @@ pub struct Action {
 /// VIper's nine action hotkeys. F7, F8 and F9 are VIctory's (hard flush, soft flush and the vehicle camera, mouse
 /// capture and frame capture), so VIper's F7, F8 and F9 actions are on Shift+F5, Shift+F6 and Shift+F10 here.
 pub const ACTIONS: [Action; 9] = [
-    Action { name: "spawn_vehicle", default: Chord::key(0x74), viper: "F5", item: "hotkey.spawn_vehicle", toggle: false },
-    Action { name: "give_weapons", default: Chord::key(0x75), viper: "F6", item: "weapons.loadout", toggle: false },
-    Action { name: "clear_wanted", default: Chord::shift(0x74), viper: "F7", item: "player.clear_wanted", toggle: false },
-    Action { name: "never_wanted", default: Chord::shift(0x75), viper: "F8", item: "player.never_wanted", toggle: true },
-    Action { name: "invincible", default: Chord::shift(0x79), viper: "F9", item: "player.god", toggle: true },
-    Action { name: "spawn_companion", default: Chord::key(0x79), viper: "F10", item: "world.companion", toggle: false },
-    Action { name: "spawn_prop", default: Chord::key(0x7A), viper: "F11", item: "world.prop", toggle: false },
-    Action { name: "inspect", default: Chord::key(0x7B), viper: "F12", item: "world.inspect", toggle: false },
-    Action { name: "look", default: Chord::shift(0x7B), viper: "Shift+F12", item: "world.look", toggle: false },
+    Action {
+        name: "spawn_vehicle",
+        default: Chord::key(0x74),
+        viper: "F5",
+        item: "hotkey.spawn_vehicle",
+        toggle: false,
+    },
+    Action {
+        name: "give_weapons",
+        default: Chord::key(0x75),
+        viper: "F6",
+        item: "weapons.loadout",
+        toggle: false,
+    },
+    Action {
+        name: "clear_wanted",
+        default: Chord::shift(0x74),
+        viper: "F7",
+        item: "player.clear_wanted",
+        toggle: false,
+    },
+    Action {
+        name: "never_wanted",
+        default: Chord::shift(0x75),
+        viper: "F8",
+        item: "player.never_wanted",
+        toggle: true,
+    },
+    Action {
+        name: "invincible",
+        default: Chord::shift(0x79),
+        viper: "F9",
+        item: "player.god",
+        toggle: true,
+    },
+    Action {
+        name: "spawn_companion",
+        default: Chord::key(0x79),
+        viper: "F10",
+        item: "world.companion",
+        toggle: false,
+    },
+    Action {
+        name: "spawn_prop",
+        default: Chord::key(0x7A),
+        viper: "F11",
+        item: "world.prop",
+        toggle: false,
+    },
+    Action {
+        name: "inspect",
+        default: Chord::key(0x7B),
+        viper: "F12",
+        item: "world.inspect",
+        toggle: false,
+    },
+    Action {
+        name: "look",
+        default: Chord::shift(0x7B),
+        viper: "Shift+F12",
+        item: "world.look",
+        toggle: false,
+    },
 ];
 
 /// The chords in use: one per action (`None`: switched off with `name = off`).
@@ -148,17 +224,34 @@ impl Default for Bindings {
 impl Bindings {
     /// Sets action `name` from `value` (a chord, or `off`); a note for the log when it is refused.
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
-        let i = ACTIONS.iter().position(|a| a.name == name).ok_or_else(|| format!("{name}: no such action"))?;
+        let i = ACTIONS
+            .iter()
+            .position(|a| a.name == name)
+            .ok_or_else(|| format!("{name}: no such action"))?;
         if value.trim().eq_ignore_ascii_case("off") || value.trim().is_empty() {
             self.0[i] = None;
             return Ok(());
         }
-        let chord = parse_chord(value).map_err(|why| format!("{name}: {why}; kept {}", ACTIONS[i].default.name()))?;
+        let chord = parse_chord(value)
+            .map_err(|why| format!("{name}: {why}; kept {}", ACTIONS[i].default.name()))?;
         if let Some(why) = refused(chord) {
-            return Err(format!("{name}: {why}; kept {}", self.0[i].map_or("off".into(), Chord::name)));
+            return Err(format!(
+                "{name}: {why}; kept {}",
+                self.0[i].map_or("off".into(), Chord::name)
+            ));
         }
-        if let Some(j) = self.0.iter().position(|c| *c == Some(chord)).filter(|&j| j != i) {
-            return Err(format!("{name}: {} is already {}'s; kept {}", chord.name(), ACTIONS[j].name, self.0[i].map_or("off".into(), Chord::name)));
+        if let Some(j) = self
+            .0
+            .iter()
+            .position(|c| *c == Some(chord))
+            .filter(|&j| j != i)
+        {
+            return Err(format!(
+                "{name}: {} is already {}'s; kept {}",
+                chord.name(),
+                ACTIONS[j].name,
+                self.0[i].map_or("off".into(), Chord::name)
+            ));
         }
         self.0[i] = Some(chord);
         Ok(())
@@ -270,10 +363,16 @@ mod tests {
             seen.push(c);
         }
         // VIper's keys where they are free; F7, F8, F9 moved.
-        assert_eq!(b.describe(), "F5 spawn_vehicle, F6 give_weapons, Shift+F5 clear_wanted, Shift+F6 never_wanted, \
-             Shift+F10 invincible, F10 spawn_companion, F11 spawn_prop, F12 inspect, Shift+F12 look");
+        assert_eq!(
+            b.describe(),
+            "F5 spawn_vehicle, F6 give_weapons, Shift+F5 clear_wanted, Shift+F6 never_wanted, \
+             Shift+F10 invincible, F10 spawn_companion, F11 spawn_prop, F12 inspect, Shift+F12 look"
+        );
         for vk in VICTORY_KEYS {
-            assert!(Hotkeys::keys(&b).iter().all(|&k| k != vk), "{vk:#x} is never even read for a hotkey");
+            assert!(
+                Hotkeys::keys(&b).iter().all(|&k| k != vk),
+                "{vk:#x} is never even read for a hotkey"
+            );
         }
     }
 
@@ -281,7 +380,12 @@ mod tests {
     fn ini_values_are_checked() {
         let mut b = Bindings::default();
         assert!(b.set("clear_wanted", "F7").unwrap_err().contains("VIctory"));
-        assert!(b.set("clear_wanted", "Shift+F9").unwrap_err().contains("VIctory"), "a modifier does not help");
+        assert!(
+            b.set("clear_wanted", "Shift+F9")
+                .unwrap_err()
+                .contains("VIctory"),
+            "a modifier does not help"
+        );
         assert!(b.set("inspect", "F4").unwrap_err().contains("menu"));
         assert!(b.set("inspect", "Num8").unwrap_err().contains("menu"));
         assert!(b.set("inspect", "F6").unwrap_err().contains("give_weapons"));
@@ -289,7 +393,15 @@ mod tests {
         assert_eq!(b, Bindings::default(), "refused values change nothing");
         b.set("inspect", "Ctrl+I").unwrap();
         b.set("look", "off").unwrap();
-        assert_eq!(b.0[7], Some(Chord { vk: b'I', shift: false, ctrl: true, alt: false }));
+        assert_eq!(
+            b.0[7],
+            Some(Chord {
+                vk: b'I',
+                shift: false,
+                ctrl: true,
+                alt: false
+            })
+        );
         assert_eq!(b.0[8], None);
     }
 
@@ -323,7 +435,10 @@ mod tests {
     fn f1_hands_the_keys_back_to_victorys_menu() {
         let mut y = YieldToVictory::default();
         assert!(!y.step(false, true), "closed: nothing to hand back");
-        assert!(!y.step(true, true), "F1 still held from before: not a new press");
+        assert!(
+            !y.step(true, true),
+            "F1 still held from before: not a new press"
+        );
         assert!(!y.step(true, false));
         assert!(y.step(true, true));
         assert!(!y.step(true, true));

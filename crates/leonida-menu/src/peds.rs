@@ -19,6 +19,7 @@ pub struct PedModel {
 }
 
 /// Every ped model in the table after dropping props and animation names. 860 of them, by model name.
+#[rustfmt::skip]
 pub static PEDS: [PedModel; 860] = [
     PedModel { name: "Alligator 01", model: "a_c_alligator_01", hash: 0xE16499EB1B7A6734 },
     PedModel { name: "Bat 01", model: "a_c_bat_01", hash: 0x75DC0C5E975003E9 },
@@ -896,7 +897,8 @@ pub fn matches(ped: &PedModel, query: &str) -> bool {
     if q.is_empty() {
         return true;
     }
-    ped.model.to_ascii_lowercase().contains(&q) || ped.name.to_ascii_lowercase().replace(' ', "_").contains(&q)
+    ped.model.to_ascii_lowercase().contains(&q)
+        || ped.name.to_ascii_lowercase().replace(' ', "_").contains(&q)
 }
 
 #[cfg(test)]

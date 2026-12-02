@@ -9,7 +9,7 @@
 
 use std::sync::Mutex;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 /// An `f32` in an atomic.
 pub struct F32(AtomicU32);
@@ -124,7 +124,8 @@ const NOTICE_FOR: std::time::Duration = std::time::Duration::from_secs(10);
 /// A line for the menu's footer from the game's thread (what a spawn or a teleport came to), shown at the next
 /// repaint until the cursor moves; `warns` shows it as a warning.
 pub fn notify(line: impl Into<String>, warns: bool) {
-    *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((line.into(), warns, std::time::Instant::now()));
+    *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((line.into(), warns, std::time::Instant::now()));
 }
 
 /// The line [`notify`] left, once, unless it is older than [`NOTICE_FOR`].

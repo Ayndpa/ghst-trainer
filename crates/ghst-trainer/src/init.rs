@@ -55,7 +55,13 @@ pub struct Init {
 
 impl Default for Init {
     fn default() -> Init {
-        Init { stage: Stage::Waiting, looked_at: None, scanned_at: None, scans: 0, not_the_game: Vec::new() }
+        Init {
+            stage: Stage::Waiting,
+            looked_at: None,
+            scanned_at: None,
+            scans: 0,
+            not_the_game: Vec::new(),
+        }
     }
 }
 
@@ -64,8 +70,13 @@ impl Init {
     pub fn next(&self, now: u64) -> Next {
         match &self.stage {
             Stage::Ready | Stage::Off(_) => Next::Stop,
-            Stage::Waiting if self.looked_at.is_none_or(|t| now >= t + LOOK_EVERY_MS) => Next::LookForImage,
-            Stage::Failed(_) if self.scans < MAX_SCANS && self.scanned_at.is_none_or(|t| now >= t + RETRY_SCAN_MS) => {
+            Stage::Waiting if self.looked_at.is_none_or(|t| now >= t + LOOK_EVERY_MS) => {
+                Next::LookForImage
+            }
+            Stage::Failed(_)
+                if self.scans < MAX_SCANS
+                    && self.scanned_at.is_none_or(|t| now >= t + RETRY_SCAN_MS) =>
+            {
                 Next::Scan
             }
             _ => Next::Nothing,
@@ -139,11 +150,20 @@ impl Init {
                 "Not yet: none of VIctory's {} mapped images has the game's cheat input function (another build?). Still looking; see ghst-trainer.log.",
                 self.not_the_game.len()
             ),
-            Stage::Hooked => format!("Not yet: looking for the game's code (scan {} of at most {MAX_SCANS}).", self.scans.max(1)),
+            Stage::Hooked => format!(
+                "Not yet: looking for the game's code (scan {} of at most {MAX_SCANS}).",
+                self.scans.max(1)
+            ),
             Stage::Failed(why) if self.scans < MAX_SCANS => {
-                format!("Not available yet: scan failed: {why} (scan {} of {MAX_SCANS}; tried again every {} s).", self.scans, RETRY_SCAN_MS / 1000)
+                format!(
+                    "Not available yet: scan failed: {why} (scan {} of {MAX_SCANS}; tried again every {} s).",
+                    self.scans,
+                    RETRY_SCAN_MS / 1000
+                )
             }
-            Stage::Failed(why) => format!("Not available: scan failed: {why} (gave up after {MAX_SCANS} scans; see ghst-trainer.log)."),
+            Stage::Failed(why) => format!(
+                "Not available: scan failed: {why} (gave up after {MAX_SCANS} scans; see ghst-trainer.log)."
+            ),
             Stage::Off(why) => format!("Not available: {why} (see ghst-trainer.log)."),
         })
     }
@@ -156,12 +176,19 @@ mod tests {
     #[test]
     fn the_watchdog_looks_at_once_then_every_two_seconds_while_waiting() {
         let mut i = Init::default();
-        assert_eq!(i.next(0), Next::LookForImage, "at once: the game may be mapped already");
+        assert_eq!(
+            i.next(0),
+            Next::LookForImage,
+            "at once: the game may be mapped already"
+        );
         i.looked(0);
         assert_eq!(i.next(1_999), Next::Nothing);
         assert_eq!(i.next(2_000), Next::LookForImage);
         let why = i.reason(65_000).unwrap();
-        assert!(why.starts_with("Not yet: VIctory has not mapped the game yet (65 s"), "{why}");
+        assert!(
+            why.starts_with("Not yet: VIctory has not mapped the game yet (65 s"),
+            "{why}"
+        );
     }
 
     #[test]
@@ -171,7 +198,11 @@ mod tests {
         i.not_the_game("victory-image-aaaa.dll");
         assert_eq!(i.stage, Stage::Waiting);
         assert_eq!(i.not_the_game.len(), 1);
-        assert!(i.reason(0).unwrap().contains("none of VIctory's 1 mapped images"));
+        assert!(
+            i.reason(0)
+                .unwrap()
+                .contains("none of VIctory's 1 mapped images")
+        );
         assert_eq!(i.next(0), Next::LookForImage);
     }
 
@@ -199,7 +230,10 @@ mod tests {
         assert!(i.scan_starts(now));
         i.scan_failed("pattern Defer not found");
         let why = i.reason(now).unwrap();
-        assert!(why.contains("scan failed: pattern Defer not found") && why.contains("scan 1 of 12"), "{why}");
+        assert!(
+            why.contains("scan failed: pattern Defer not found") && why.contains("scan 1 of 12"),
+            "{why}"
+        );
         assert_eq!(i.next(now + 4_999), Next::Nothing);
         for n in 2..=MAX_SCANS {
             now += RETRY_SCAN_MS;
@@ -231,7 +265,10 @@ mod tests {
         assert_eq!(i.next(0), Next::Stop);
         assert!(!i.hooked());
         i.off("something else");
-        assert_eq!(i.reason(0).unwrap(), "Not available: VICTORY_TRAINER_ACTIONS=0 (see ghst-trainer.log).");
+        assert_eq!(
+            i.reason(0).unwrap(),
+            "Not available: VICTORY_TRAINER_ACTIONS=0 (see ghst-trainer.log)."
+        );
     }
 
     #[test]

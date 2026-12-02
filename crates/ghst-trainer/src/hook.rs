@@ -32,14 +32,14 @@ mod imp {
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     use leonida_sites::sites::{call_distance, far_jump};
-    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
     use windows_sys::Win32::Foundation::HMODULE;
+    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-    use windows_sys::Win32::System::ProcessStatus::{K32EnumProcessModules, K32GetModuleBaseNameW};
     use windows_sys::Win32::System::Memory::{
-        MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualAlloc,
-        VirtualProtect,
+        MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE,
+        VirtualAlloc, VirtualProtect,
     };
+    use windows_sys::Win32::System::ProcessStatus::{K32EnumProcessModules, K32GetModuleBaseNameW};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     use crate::game_actions;
@@ -65,7 +65,8 @@ mod imp {
     const LDR_DLL_NOTIFICATION_REASON_LOADED: u32 = 1;
 
     type Notification = unsafe extern "system" fn(u32, *const Loaded, *mut c_void);
-    type Register = unsafe extern "system" fn(u32, Notification, *mut c_void, *mut *mut c_void) -> i32;
+    type Register =
+        unsafe extern "system" fn(u32, Notification, *mut c_void, *mut *mut c_void) -> i32;
 
     /// Asks ntdll to tell [`loaded`] of every DLL mapped from now on.
     pub fn watch_images() {
@@ -79,13 +80,17 @@ mod imp {
             return;
         };
         // SAFETY: the function's documented signature.
-        let register = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Register>(register) };
+        let register = unsafe {
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, Register>(register)
+        };
         let mut cookie = std::ptr::null_mut();
         // SAFETY: a callback of this DLL, which is never unloaded while the title runs; the cookie is not used
         // again (the notification stays for the life of the process).
         let status = unsafe { register(0, loaded, std::ptr::null_mut(), &mut cookie) };
         if status < 0 {
-            game_actions::set_off(&format!("the DLL-load notification could not be registered ({status:#x})"));
+            game_actions::set_off(&format!(
+                "the DLL-load notification could not be registered ({status:#x})"
+            ));
         } else {
             log("waiting for VIctory to map the title");
         }
@@ -103,13 +108,20 @@ mod imp {
         // SAFETY: as above: a counted UTF-16 name.
         let name = unsafe {
             let name = &*data.base_name;
-            String::from_utf16_lossy(std::slice::from_raw_parts(name.buffer, usize::from(name.length / 2)))
+            String::from_utf16_lossy(std::slice::from_raw_parts(
+                name.buffer,
+                usize::from(name.length / 2),
+            ))
         };
         if !super::is_title_image(&name) {
             return;
         }
         // SAFETY: an image of VIctory's, just mapped; VIctory never unloads it.
-        if catch_unwind(AssertUnwindSafe(|| unsafe { game_actions::offer_image(data.base as usize, &name, true) })).is_err() {
+        if catch_unwind(AssertUnwindSafe(|| unsafe {
+            game_actions::offer_image(data.base as usize, &name, true)
+        }))
+        .is_err()
+        {
             game_actions::set_off("looking at the game's image failed (a panic; see above)");
         }
     }
@@ -123,7 +135,9 @@ mod imp {
             let mut needed = 0u32;
             let bytes = u32::try_from(modules.len() * size_of::<HMODULE>()).unwrap_or(u32::MAX);
             // SAFETY: our own process; the buffer holds `bytes` bytes.
-            if unsafe { K32EnumProcessModules(process, modules.as_mut_ptr(), bytes, &mut needed) } == 0 {
+            if unsafe { K32EnumProcessModules(process, modules.as_mut_ptr(), bytes, &mut needed) }
+                == 0
+            {
                 log("init: the process's modules could not be listed");
                 return Vec::new();
             }
@@ -139,8 +153,14 @@ mod imp {
             .filter_map(|module| {
                 let mut name = [0u16; 260];
                 // SAFETY: a module of our process; the buffer holds 260 UTF-16 units.
-                let len = unsafe { K32GetModuleBaseNameW(process, module, name.as_mut_ptr(), 260) } as usize;
-                (len > 0).then(|| (module as usize, String::from_utf16_lossy(&name[..len.min(260)])))
+                let len = unsafe { K32GetModuleBaseNameW(process, module, name.as_mut_ptr(), 260) }
+                    as usize;
+                (len > 0).then(|| {
+                    (
+                        module as usize,
+                        String::from_utf16_lossy(&name[..len.min(260)]),
+                    )
+                })
             })
             .collect()
     }
@@ -149,7 +169,14 @@ mod imp {
     fn near(at: usize) -> Option<usize> {
         super::near_candidates(at).find_map(|place| {
             // SAFETY: reserves free memory at that address, or fails.
-            let got = unsafe { VirtualAlloc(place as *const c_void, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
+            let got = unsafe {
+                VirtualAlloc(
+                    place as *const c_void,
+                    0x1000,
+                    MEM_COMMIT | MEM_RESERVE,
+                    PAGE_READWRITE,
+                )
+            };
             (!got.is_null()).then_some(got as usize)
         })
     }
@@ -167,7 +194,9 @@ mod imp {
         // SAFETY: the caller's contract: mapped code.
         let now = unsafe { std::slice::from_raw_parts(at as *const u8, 4) };
         if now != super::CALL_BEFORE {
-            return Err(format!("the call's bytes are {now:02x?}, not the expected ones (changed by someone else?)"));
+            return Err(format!(
+                "the call's bytes are {now:02x?}, not the expected ones (changed by someone else?)"
+            ));
         }
         let stub = near(call).ok_or("no free memory near the title's code for the jump")?;
         let distance = call_distance(call, stub).ok_or("the jump is out of the call's reach")?;
@@ -213,13 +242,21 @@ mod imp {
         fn a_redirected_call_runs_the_hook() {
             // SAFETY: fresh memory of ours, written, then run as code.
             unsafe {
-                let code = VirtualAlloc(std::ptr::null(), 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE)
-                    as *mut u8;
+                let code = VirtualAlloc(
+                    std::ptr::null(),
+                    0x1000,
+                    MEM_COMMIT | MEM_RESERVE,
+                    PAGE_EXECUTE_READWRITE,
+                ) as *mut u8;
                 assert!(!code.is_null());
                 // call +7; ret; (padding); then: mov rax, after; jmp rax.
-                let mut bytes = vec![0xE8, 0x07, 0, 0, 0, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC];
+                let mut bytes = vec![
+                    0xE8, 0x07, 0, 0, 0, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
+                ];
                 bytes.extend_from_slice(&[0x48, 0xB8]);
-                bytes.extend_from_slice(&(after as unsafe extern "win64" fn() -> u64 as usize as u64).to_le_bytes());
+                bytes.extend_from_slice(
+                    &(after as unsafe extern "win64" fn() -> u64 as usize as u64).to_le_bytes(),
+                );
                 bytes.extend_from_slice(&[0xFF, 0xE0]);
                 std::ptr::copy_nonoverlapping(bytes.as_ptr(), code, bytes.len());
                 let run = std::mem::transmute::<*mut u8, unsafe extern "win64" fn() -> u64>(code);
@@ -228,7 +265,10 @@ mod imp {
                 assert_eq!(run(), 2);
                 assert!(HOOKED.load(Ordering::Relaxed));
                 // A second time: the bytes are no longer the expected ones.
-                assert!(redirect_call(code as usize, hook as extern "win64" fn() -> u64 as usize).is_err());
+                assert!(
+                    redirect_call(code as usize, hook as extern "win64" fn() -> u64 as usize)
+                        .is_err()
+                );
             }
         }
     }
@@ -241,7 +281,9 @@ mod tests {
     #[test]
     fn the_titles_image_is_known_by_its_name() {
         assert!(is_title_image("victory-image-0123456789abcdef.dll"));
-        assert!(is_title_image("VICTORY-IMAGE-0123456789abcdef-p01234567.DLL"));
+        assert!(is_title_image(
+            "VICTORY-IMAGE-0123456789abcdef-p01234567.DLL"
+        ));
         assert!(!is_title_image("victory.exe"));
         assert!(!is_title_image("ghst-trainer.dll"));
         assert!(!is_title_image("victory-image-0123.exe"));
@@ -251,8 +293,19 @@ mod tests {
     fn memory_is_looked_for_nearest_first_and_within_reach() {
         let at = 0x7FF6_1234_5678usize;
         let first: Vec<usize> = near_candidates(at).take(4).collect();
-        assert_eq!(first, [0x7FF6_1224_0000, 0x7FF6_1244_0000, 0x7FF6_1214_0000, 0x7FF6_1254_0000]);
-        assert!(near_candidates(at).all(|p| p.abs_diff(at) < 0x7000_0000 + 0x1_0000 && p % 0x1_0000 == 0));
+        assert_eq!(
+            first,
+            [
+                0x7FF6_1224_0000,
+                0x7FF6_1244_0000,
+                0x7FF6_1214_0000,
+                0x7FF6_1254_0000
+            ]
+        );
+        assert!(
+            near_candidates(at)
+                .all(|p| p.abs_diff(at) < 0x7000_0000 + 0x1_0000 && p % 0x1_0000 == 0)
+        );
         // Near the bottom of the address space only the side above is tried.
         assert!(near_candidates(0x20_0000).all(|p| p < 0x7100_0000));
         assert_eq!(near_candidates(0x20_0000).next(), Some(0x10_0000));

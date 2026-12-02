@@ -17,8 +17,8 @@
 #[cfg(windows)]
 mod game_actions;
 pub mod hook;
-pub mod init;
 pub mod imports;
+pub mod init;
 pub mod keys;
 pub mod log;
 #[cfg(windows)]
@@ -36,7 +36,9 @@ mod dll {
 
     use leonida_menu::knobs::{self, PlayerHook};
     use windows_sys::Win32::Foundation::HINSTANCE;
-    use windows_sys::Win32::System::LibraryLoader::{DisableThreadLibraryCalls, GetModuleFileNameW};
+    use windows_sys::Win32::System::LibraryLoader::{
+        DisableThreadLibraryCalls, GetModuleFileNameW,
+    };
     use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
     use crate::log::line as log;
@@ -46,7 +48,8 @@ mod dll {
     fn folder(module: HINSTANCE) -> Option<PathBuf> {
         let mut buf = vec![0u16; 32768];
         // SAFETY: our own module's file name into a buffer of that many characters.
-        let len = unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        let len =
+            unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) } as usize;
         (len > 0 && len < buf.len())
             .then(|| PathBuf::from(std::ffi::OsString::from_wide(&buf[..len])))
             .and_then(|path| path.parent().map(PathBuf::from))
@@ -54,7 +57,8 @@ mod dll {
 
     fn player_position() -> Result<[f32; 3], String> {
         game_actions::teleports_ready()?;
-        game_actions::position().ok_or_else(|| "Not yet: the player's place has not been read yet.".into())
+        game_actions::position()
+            .ok_or_else(|| "Not yet: the player's place has not been read yet.".into())
     }
 
     /// The title's own teleport places the player once; nothing has to hold it there.
@@ -74,9 +78,14 @@ mod dll {
                 log(&format!("{} read", file.display()));
                 config
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => leonida_menu::config::Config::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                leonida_menu::config::Config::default()
+            }
             Err(e) => {
-                log(&format!("{} not read ({e}); the defaults are used", file.display()));
+                log(&format!(
+                    "{} not read ({e}); the defaults are used",
+                    file.display()
+                ));
                 leonida_menu::config::Config::default()
             }
         };
@@ -90,7 +99,11 @@ mod dll {
         let Some(dir) = folder(module) else { return };
         crate::log::init(&dir.join(crate::log::FILE_NAME));
         knobs::provide_log(crate::log::line);
-        log(&format!("ghst-trainer {} loaded from {}", env!("CARGO_PKG_VERSION"), dir.display()));
+        log(&format!(
+            "ghst-trainer {} loaded from {}",
+            env!("CARGO_PKG_VERSION"),
+            dir.display()
+        ));
         if !leonida_menu::enabled() {
             log("VICTORY_TRAINER=0: off; nothing of the title or of VIctory is changed");
             return;
