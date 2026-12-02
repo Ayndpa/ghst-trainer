@@ -181,9 +181,17 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
 - **Money (ONLINE/RISKY)** is off unless `money = yes` is under `[risky]` in `ghst-trainer.ini`. It calls three
   functions of the 1.0.2.1 executable at fixed offsets (gta6master's way: the inventory's own reward), adds at most
   $100,000 per batch, reads the balance back after each, and stops if it does not move within 10 s. The row is also
-  dimmed unless the executable's timestamp is 1.0.2.1's, each function starts an entry of the executable's unwind
-  table, and the request's table lies in a data section. Those checks are not a check of the functions' bytes, and
-  a wrong call would crash the game (Rust cannot catch it). It changes your save. Every step is in the log.
+  dimmed unless all of these hold:
+  - the executable's timestamp is 1.0.2.1's;
+  - each address is a function's start. That means it is in code and either an entry of the unwind table starts
+    there, or it is a leaf function. A leaf function is inside no entry, 16-byte aligned, right after padding or an
+    entry's end, and isn't padding itself. Leaf functions have no entry, which is why v0.4.1 refused +0x2ede700.
+  - the request's table lies in a data section.
+
+  gta6master checks only that the address is in executable memory, and it catches crashes, which GHST can't.
+  GHST's checks are stricter than that, but they are still not a check of the functions' bytes, so a wrong call
+  would crash the game. It changes your save. Every check, including the bytes at each address, is in the log
+  (`money gate:` lines).
 - Customize: this game's native table has no vehicle colour, mod, tint or wheel natives, so Max all, Wheels,
   Primary/Secondary colour, Random custom, Stock and Window tint are **dimmed** ("Not in this game"). Nitrous
   (gta6master's part hash and fill native), Neon on/off and Light colour are natives of lower confidence; test them.

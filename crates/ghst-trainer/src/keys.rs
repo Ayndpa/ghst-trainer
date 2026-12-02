@@ -138,7 +138,7 @@ mod imp {
             let slots = imports::slots(&image, dll, function);
             if slots.is_empty() {
                 log(&format!(
-                    "keys: victory.exe imports no {function}; the title still sees the menu's {what} input"
+                    "keys: the host program imports no {function}; the title still sees the menu's {what} input"
                 ));
                 continue;
             }
@@ -159,7 +159,7 @@ mod imp {
                 }
             }
             log(&format!(
-                "keys: {done} of {} {function} imports of victory.exe go through the trainer",
+                "keys: {done} of {} {function} imports of the host program go through the trainer",
                 slots.len()
             ));
         }

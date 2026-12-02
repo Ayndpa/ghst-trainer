@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.4.2
+
+Based on acedeeno's v0.4.1 log under Darner: the game was found and hooked and the rows were on, but money was
+refused and the log stopped at 19.5 s.
+
+- **Money gate.**
+  - v0.4.1 required each of the three money addresses to start an entry of the executable's unwind table
+    (`.pdata`), and refused the inventory getter at +0x2ede700.
+  - Leaf functions (no stack, no saved registers) never have an unwind entry. This executable has them: KillianG's
+    SDK lists +0x4380 (`ret`) and +0x8d04c0. So that check could refuse a correct address.
+  - The .pdata section itself is fine: the same table placed 6,805 native handlers in that log.
+  - An address now also passes as a leaf function's start: in code, inside no entry, 16-byte aligned, after padding,
+    a `ret` or an entry's end, and not padding itself. An address inside a function is still refused.
+  - Money is still off unless `money = yes`, and the build stamp must still be 1.0.2.1's.
+  - The log now has a `money gate:` line for the .pdata table (size and entries) and for each address: section,
+    entry, nearest entries below and above, the byte before it and the 16 bytes from it.
+  - This is not a byte comparison: a wrong address can still crash the game.
+- **Start-up log.**
+  - A line the first time the game's update goes through the hook (seconds since GHST loaded).
+  - A line once a player exists.
+  - Every 30 s (10 times at most), the update count while there are no updates or no player yet.
+  - The scan's "not found: the update step that reads the cheat buttons" now says it is expected: GHST's hook
+    rewrote that call before the scan.
+  - The keys lines say "the host program" instead of "victory.exe".
+
 ## v0.4.1
 
 Runs under Darner (VIctory's renamed successor). Not tried in the game under Darner yet.
