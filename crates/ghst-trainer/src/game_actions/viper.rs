@@ -22,6 +22,7 @@ use leonida_menu::tree::{WEAPON_PREFIX, weapon_hash};
 use leonida_sites::engine::{self as eng, Engine, inventory as inv};
 use leonida_sites::sites::Site;
 
+use super::nat::{N, f as fl, out_v3, v3};
 use super::{Game, PLAYER_PED_ID, SET_ENTITY_INVINCIBLE, read_u32};
 use crate::mem;
 
@@ -29,14 +30,19 @@ use crate::mem;
 const GET_PED_CONFIG_FLAG: u64 = 0x376D_4AEC_811A_CEE7;
 const SET_PED_CONFIG_FLAG: u64 = 0x40BE_3B9C_E6EC_01B3;
 const SET_PED_DAMAGE_TYPE_MULTIPLIER: u64 = 0x3E81_CFC1_C023_3E07;
-const SET_PED_CAN_RAGDOLL: u64 = 0xEC4B_37BE_93C4_B292;
+// v0.4.0 fix: VIper's 0xEC4B37BE93C4B292 is SET_PED_CAN_ARM_IK in the NativeDB (natives-1794606036.json, as
+// `viper-layout` `game.rs:2295` names it otherwise); SET_PED_CAN_RAGDOLL is 0xA95AB1D54ED7C88F there and in
+// gta6master (`src/trainer_features.cpp:23`).
+const SET_PED_CAN_RAGDOLL: u64 = super::nat::N::SET_PED_CAN_RAGDOLL.hash;
 const GET_PLAYER_VEHICLE: u64 = 0x4696_A1E6_56B0_C1F5;
 const VEHICLE_SEAT_OCCUPANT: u64 = 0x8F49_AC99_44BF_22DD;
 const GET_VEHICLE_MAX_PASSENGERS: u64 = 0xEA19_D1F9_563A_A0E3;
 const SET_VEHICLE_ENGINE_ON: u64 = 0x3465_D187_49B3_05EB;
 const IS_VEHICLE_ENGINE_ON: u64 = 0xD336_13CF_E552_CF8A;
 const MODIFY_VEHICLE_TOP_SPEED: u64 = 0x8B35_3295_CA52_6C73;
-const SET_VEHICLE_DIRT_LEVEL: u64 = 0xAB0E_AE71_BC51_83FC;
+// v0.4.0 fix: VIper's 0xAB0EAE71BC5183FC (`game.rs:2302`) is SKIP_TIME_IN_PLAYBACK_RECORDED_VEHICLE in the NativeDB;
+// SET_VEHICLE_DIRT_LEVEL is 0x116EA2F58A73CB9F.
+const SET_VEHICLE_DIRT_LEVEL: u64 = super::nat::N::SET_VEHICLE_DIRT_LEVEL.hash;
 const GET_ENTITY_HEADING: u64 = 0x91D0_AAF8_3DCF_226A;
 const SET_ENTITY_HEADING: u64 = 0xBA3B_9AE4_30D4_63F9;
 const SET_CURRENT_PED_WEAPON: u64 = 0xAB68_83F3_5209_6D4D;
@@ -301,8 +307,51 @@ pub fn route(f: Feat) -> Need {
     }
 }
 
-/// Why a feature cannot be done in this run (a native or an engine site not found), if so.
+/// ViceMenu's natives for a row whose VIper way needs an engine site (0x000NULL/ViceHook `menu/menu.cpp`, MIT):
+/// infinite ammo (:346), fast run (:360), slow motion (:371), boost (:199-204), flip (:192-197), repair (:182-190).
+pub fn fallback(f: Feat) -> Option<&'static [N]> {
+    const VEH: [N; 2] = [N::PLAYER_PED_ID, N::GET_VEHICLE_PED_IS_USING];
+    Some(match f {
+        Feat::Ammo => &[N::PLAYER_PED_ID, N::SET_PED_INFINITE_AMMO_CLIP],
+        Feat::FastRun => &[N::PLAYER_PED_ID, N::SET_PED_MOVE_RATE_OVERRIDE],
+        Feat::Slow => &[N::SET_TIME_SCALE],
+        Feat::Boost => &[VEH[0], VEH[1], N::SET_VEHICLE_FORWARD_SPEED],
+        Feat::Flip => &[
+            VEH[0],
+            VEH[1],
+            N::GET_ENTITY_ROTATION,
+            N::SET_ENTITY_ROTATION,
+        ],
+        Feat::Repair => &[
+            VEH[0],
+            VEH[1],
+            N::SET_VEHICLE_FIXED,
+            N::SET_VEHICLE_ENGINE_HEALTH,
+            N::SET_VEHICLE_BODY_HEALTH,
+            N::SET_VEHICLE_PETROL_TANK_HEALTH,
+            N::SET_VEHICLE_DIRT_LEVEL,
+        ],
+        _ => return None,
+    })
+}
+
+/// Whether this run does `f` by its ViceMenu natives (its VIper way is missing and they are found).
+pub fn by_fallback(game: &Game, f: Feat) -> bool {
+    viper_missing(game, f).is_some()
+        && fallback(f).is_some_and(|list| super::more::missing_of(game, list).is_none())
+}
+
+/// Why a feature cannot be done in this run (a native or an engine site not found, and no fallback), if so.
 pub fn missing(game: &Game, f: Feat) -> Option<String> {
+    let why = viper_missing(game, f)?;
+    if by_fallback(game, f) {
+        None
+    } else {
+        Some(why)
+    }
+}
+
+fn viper_missing(game: &Game, f: Feat) -> Option<String> {
     let need = route(f);
     if let Some((name, _)) = need
         .natives
@@ -453,6 +502,10 @@ impl Game {
     pub(super) unsafe fn viper(&self, f: Feat, on: bool) -> Result<String, String> {
         if let Some(why) = missing(self, f) {
             return Err(why);
+        }
+        if by_fallback(self, f) {
+            // SAFETY: forwarded from this function's contract.
+            return unsafe { self.viper_fallback(f, on) };
         }
         let state = if on { "on" } else { "off" };
         // SAFETY: on the title's thread (this function's contract); each call is a native with VIper's argument
@@ -654,6 +707,74 @@ impl Game {
         }
     }
 
+    /// A VIper row done by ViceMenu's natives ([`fallback`]), when its engine site was not found.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn viper_fallback(&self, f: Feat, on: bool) -> Result<String, String> {
+        let state = if on { "on" } else { "off" };
+        // SAFETY: natives found by hash, with their NativeDB slots.
+        unsafe {
+            let me = self.me()?;
+            let vehicle = || -> Result<[u64; 2], String> {
+                let v = self.call(N::GET_VEHICLE_PED_IS_USING, &[me[0], me[1], 0])?;
+                if [v[0], v[1]] == [0, 0] {
+                    Err("you're not in a vehicle".into())
+                } else {
+                    Ok([v[0], v[1]])
+                }
+            };
+            match f {
+                Feat::Ammo => {
+                    self.call(
+                        N::SET_PED_INFINITE_AMMO_CLIP,
+                        &[me[0], me[1], u64::from(on)],
+                    )?;
+                    Ok(format!(
+                        "infinite ammo {state} (natives: VIper's engine site was not found)"
+                    ))
+                }
+                Feat::FastRun => {
+                    self.call(
+                        N::SET_PED_MOVE_RATE_OVERRIDE,
+                        &[me[0], me[1], fl(if on { FAST_RUN } else { 1.0 })],
+                    )?;
+                    Ok(format!("fast run {state} (natives)"))
+                }
+                Feat::Slow => {
+                    self.call(N::SET_TIME_SCALE, &[fl(if on { SLOW } else { 1.0 })])?;
+                    Ok(format!("slow motion {state} (natives)"))
+                }
+                Feat::Boost => {
+                    let v = vehicle()?;
+                    self.call(
+                        N::SET_VEHICLE_FORWARD_SPEED,
+                        &[v[0], v[1], fl(BOOST_SPEED), 0],
+                    )?;
+                    Ok(format!("boost to {BOOST_SPEED} m/s (natives)"))
+                }
+                Feat::Flip => {
+                    let v = vehicle()?;
+                    let r = out_v3(&self.call(N::GET_ENTITY_ROTATION, &[v[0], v[1], 2])?);
+                    if !r[2].is_finite() {
+                        return Err("the vehicle's rotation is not a number".into());
+                    }
+                    let up = v3([0.0, 0.0, r[2]]);
+                    self.call(N::SET_ENTITY_ROTATION, &[v[0], v[1], up[0], up[1], 2, 1])?;
+                    Ok(format!(
+                        "vehicle flipped upright (heading {:.1}, natives)",
+                        r[2]
+                    ))
+                }
+                Feat::Repair => {
+                    self.repair_natives(vehicle()?)?;
+                    Ok("vehicle repaired and cleaned (natives)".into())
+                }
+                _ => Err("no fallback".into()),
+            }
+        }
+    }
+
     /// Gives the player a weapon item with `ammo` rounds, as pickups do (VIper's `add_weapon_item`).
     ///
     /// # Safety
@@ -777,6 +898,9 @@ pub fn report(game: &Game) -> Vec<String> {
     let mut out: Vec<String> = rows
         .iter()
         .map(|(id, f)| match missing(game, *f) {
+            None if by_fallback(game, *f) => {
+                format!("{id}: on (ViceMenu natives: VIper's engine site was not found)")
+            }
             None => {
                 let r = route(*f);
                 let how = match (r.natives.is_empty(), r.engine.is_empty()) {

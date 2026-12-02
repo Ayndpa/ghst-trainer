@@ -29,6 +29,17 @@ pub enum Kind {
     Header,
 }
 
+/// A star after a row's label: what is new in this release. Cleared by setting every item back to `None`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Badge {
+    #[default]
+    None,
+    /// Green: new, and what it calls was checked (a native of the game's table, or a unit test).
+    New,
+    /// Orange: new or fixed, and it needs testing in the game.
+    NewTest,
+}
+
 /// One line of a page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
@@ -43,6 +54,8 @@ pub struct Item {
     pub pinned: bool,
     /// Hidden while a filter is typed (e.g. the Current vehicle group).
     pub hide_when_searching: bool,
+    /// The star drawn after the label.
+    pub badge: Badge,
 }
 
 impl Item {
@@ -55,6 +68,7 @@ impl Item {
             header: false,
             pinned: false,
             hide_when_searching: false,
+            badge: Badge::None,
         }
     }
 
@@ -67,11 +81,24 @@ impl Item {
             header: true,
             pinned: false,
             hide_when_searching: false,
+            badge: Badge::None,
         }
     }
 
     pub const fn pinned(mut self) -> Item {
         self.pinned = true;
+        self
+    }
+
+    /// A green star: new, checked.
+    pub const fn new_ok(mut self) -> Item {
+        self.badge = Badge::New;
+        self
+    }
+
+    /// An orange star: new or fixed, test it in the game.
+    pub const fn new_test(mut self) -> Item {
+        self.badge = Badge::NewTest;
         self
     }
 
@@ -179,6 +206,7 @@ pub struct Row {
     pub chip: Option<String>,
     /// Byte ranges of the label to highlight as a search match.
     pub match_ranges: Vec<(usize, usize)>,
+    pub badge: Badge,
 }
 
 /// The kind of footer line.
@@ -206,6 +234,8 @@ pub struct SearchView {
 pub struct TabView {
     pub name: &'static str,
     pub enabled: bool,
+    /// The strongest star on the tab's page or the pages it opens.
+    pub badge: Badge,
 }
 
 /// How the hint bar is labelled.
@@ -595,6 +625,25 @@ impl Menu {
     }
 
     /// The selected item, if the (filtered) page has any.
+    /// The strongest star on `page` and on the sub pages its rows open (one level down).
+    fn page_badge(&self, page: &Page) -> Badge {
+        let own = page.items.iter().map(|i| i.badge).max().unwrap_or_default();
+        let below = page
+            .items
+            .iter()
+            .filter_map(|i| {
+                if let Kind::Submenu(to) = i.kind {
+                    self.pages.get(to)
+                } else {
+                    None
+                }
+            })
+            .flat_map(|p| p.items.iter().map(|i| i.badge))
+            .max()
+            .unwrap_or_default();
+        own.max(below)
+    }
+
     pub fn selected(&self) -> Option<&Item> {
         self.listed().get(self.cursor().selected).copied()
     }
@@ -839,6 +888,7 @@ impl Menu {
                     } else {
                         match_ranges(item.label, query)
                     },
+                    badge: item.badge,
                 }
             })
             .collect();
@@ -921,6 +971,7 @@ impl Menu {
                 self.pages.get(i).map(|p| TabView {
                     name: p.title,
                     enabled: true,
+                    badge: self.page_badge(p),
                 })
             })
             .collect();

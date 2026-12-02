@@ -57,7 +57,14 @@ pub struct Config {
     pub companion: u64,
     /// Optional 64-bit model hash for F11 prop (0: copy a nearby prop).
     pub prop: u64,
+    /// The key held for NOS (a virtual-key code; Left Shift by default).
+    pub nos_key: u8,
+    /// `[risky] money`: Player > Money may call the game's inventory reward (ONLINE/RISKY). Off by default.
+    pub money: bool,
 }
+
+/// NOS's key when none is set: Left Shift.
+pub const DEFAULT_NOS_KEY: u8 = 0xA0;
 
 impl Default for Config {
     fn default() -> Config {
@@ -73,6 +80,8 @@ impl Default for Config {
             mission_patches: false,
             companion: 0,
             prop: 0,
+            nos_key: DEFAULT_NOS_KEY,
+            money: false,
         }
     }
 }
@@ -173,6 +182,22 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             ("trainer", "mission_patches") => match parse_bool(value) {
                 Some(on) => config.mission_patches = on,
                 None => notes.push(format!("{at}: mission_patches {value:?} is not on or off")),
+            },
+            ("trainer", "nos_key") => match value.to_ascii_lowercase().as_str() {
+                "shift" | "lshift" | "left shift" => config.nos_key = DEFAULT_NOS_KEY,
+                "ctrl" | "lctrl" | "left ctrl" => config.nos_key = 0xA2,
+                "alt" | "lalt" | "left alt" => config.nos_key = 0xA4,
+                "caps" | "capslock" => config.nos_key = 0x14,
+                v if v.len() == 1 && v.as_bytes()[0].is_ascii_alphanumeric() => {
+                    config.nos_key = v.as_bytes()[0].to_ascii_uppercase()
+                }
+                _ => notes.push(format!(
+                    "{at}: nos_key {value:?} is not shift, ctrl, alt, caps or a letter"
+                )),
+            },
+            ("risky", "money") => match parse_bool(value) {
+                Some(on) => config.money = on,
+                None => notes.push(format!("{at}: money {value:?} is not on or off")),
             },
             ("trainer", "companion") => match parse_model_hash(value) {
                 Some(h) => config.companion = h,
@@ -370,6 +395,21 @@ mod tests {
         assert!(notes[0].contains("line 4") && notes[0].contains("VIctory"));
         assert!(notes[1].contains("Laser Gun"));
         assert!(!c.weapon_pickups);
+    }
+
+    #[test]
+    fn nos_key_and_risky_money_read_and_default_off() {
+        assert!(
+            !Config::default().money,
+            "money is off unless the user turns it on"
+        );
+        let (c, notes) = parse("[trainer]\nnos_key = x\n[risky]\nmoney = yes\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(c.nos_key, b'X');
+        assert!(c.money);
+        let (c, notes) = parse("[trainer]\nnos_key = f13\n");
+        assert_eq!(c.nos_key, DEFAULT_NOS_KEY);
+        assert_eq!(notes.len(), 1);
     }
 
     #[test]

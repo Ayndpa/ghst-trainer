@@ -56,7 +56,11 @@ use crate::mem;
 use crate::place;
 
 mod character;
+mod fixes;
 mod ground;
+mod more;
+mod nat;
+mod risky;
 mod viper;
 mod viper_port;
 pub use viper::configure;
@@ -112,6 +116,14 @@ pub enum Request {
     Character(Option<u64>),
     /// A formerly dimmed VIper row ([`viper_port`]).
     Port(viper_port::Extra, Value),
+    /// A v0.4.0 row done with natives ([`more`]).
+    More(more::M, Value),
+    /// Health and armour filled: natives first, the title's cheat after ([`fixes`]).
+    Heal,
+    /// The vehicle whose model was asked for and held: spawned now ([`Request::Spawn`]).
+    SpawnHeld(u64),
+    /// Player > Money: so much story money ([`risky`]); off unless the ini allows it.
+    Money(u32),
 }
 
 /// The title's functions, each at the address its pattern gave.
@@ -166,6 +178,20 @@ static WORLD: Mutex<Option<[f32; 3]>> = Mutex::new(None);
 static WORLD_AT: AtomicU64 = AtomicU64::new(0);
 const WORLD_EVERY: u64 = 15;
 static CLOCK_SYNC: AtomicBool = AtomicBool::new(false);
+/// A vehicle whose model was asked for, and when: spawned once [`SPAWN_HOLD`] has passed.
+static SPAWN_HELD: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+const SPAWN_HOLD: Duration = Duration::from_millis(2000);
+
+/// The held vehicle, once its hold has passed.
+fn spawn_held_due() -> Option<u64> {
+    let mut held = SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let (key, at) = (*held)?;
+    (at.elapsed() >= SPAWN_HOLD).then(|| {
+        *held = None;
+        key
+    })
+}
+
 /// The deferred call copies four bytes of this; what they are does not matter.
 static TICKET: AtomicU64 = AtomicU64::new(0);
 
@@ -559,6 +585,44 @@ impl Game {
         read_u32(state + self.sites.get(Site::WantedLevelAt)?).map(|level| level as i32)
     }
 
+    /// The wanted level through the title's own function (v0.3.1's way; [`Game::wanted`] falls back to natives).
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn wanted_sites(&self, level: i32) -> Result<String, String> {
+        let missing = "the title's code for it was not found";
+        let level = level.clamp(0, 6);
+        let ped = self.ped().ok_or("no player")?;
+        let Some(set) = self.at(Site::WantedSet) else {
+            return Err(missing.into());
+        };
+        // SAFETY: forwarded from this function's contract.
+        let now = unsafe { self.wanted_level(ped) }.ok_or("the player has no wanted state")?;
+        if now == level {
+            return Ok(format!("wanted level already {level}"));
+        }
+        let set: unsafe extern "win64" fn(usize, i32, u32, u32, u32) =
+            // SAFETY: the address of the title's function, found by its pattern.
+            unsafe { std::mem::transmute(set) };
+        // The flags the title's own two cheats pass: (0, 1, 1) to raise, (1, 1, 1) to lower.
+        // SAFETY: the title's function with the player's ped, as its cheats call it.
+        unsafe { set(ped, level, u32::from(level < now), 1, 1) };
+        // Cleared, the HUD kept its stars (run d179): the native that resets the ped's wanted state too.
+        if level == 0 && self.natives.find(CLEAR_PLAYER_WANTED_LEVEL).is_some() {
+            // SAFETY: forwarded from this function's contract; PLAYER_PED_ID takes no arguments, and
+            // CLEAR_PLAYER_WANTED_LEVEL the reference's two slots.
+            if let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                && me[0] != 0
+            {
+                let _ = unsafe { self.native(CLEAR_PLAYER_WANTED_LEVEL, &[me[0], me[1]]) };
+            }
+        }
+        // SAFETY: forwarded from this function's contract.
+        let after = unsafe { self.wanted_level(ped) }.unwrap_or(-1);
+        WANTED.store(after, Ordering::Relaxed);
+        Ok(format!("wanted level {now} -> {level} asked, now {after}"))
+    }
+
     /// Does one request.
     ///
     /// # Safety
@@ -592,39 +656,8 @@ impl Game {
                 unsafe { dispatch(&number) };
                 Ok(format!("cheat {number} run by the title"))
             }
-            Request::Wanted(level) => {
-                let level = level.clamp(0, 6);
-                let ped = self.ped().ok_or("no player")?;
-                let Some(set) = self.at(Site::WantedSet) else {
-                    return Err(missing.into());
-                };
-                // SAFETY: forwarded from this function's contract.
-                let now =
-                    unsafe { self.wanted_level(ped) }.ok_or("the player has no wanted state")?;
-                if now == level {
-                    return Ok(format!("wanted level already {level}"));
-                }
-                let set: unsafe extern "win64" fn(usize, i32, u32, u32, u32) =
-                    // SAFETY: the address of the title's function, found by its pattern.
-                    unsafe { std::mem::transmute(set) };
-                // The flags the title's own two cheats pass: (0, 1, 1) to raise, (1, 1, 1) to lower.
-                // SAFETY: the title's function with the player's ped, as its cheats call it.
-                unsafe { set(ped, level, u32::from(level < now), 1, 1) };
-                // Cleared, the HUD kept its stars (run d179): the native that resets the ped's wanted state too.
-                if level == 0 && self.natives.find(CLEAR_PLAYER_WANTED_LEVEL).is_some() {
-                    // SAFETY: forwarded from this function's contract; PLAYER_PED_ID takes no arguments, and
-                    // CLEAR_PLAYER_WANTED_LEVEL the reference's two slots.
-                    if let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
-                        && me[0] != 0
-                    {
-                        let _ = unsafe { self.native(CLEAR_PLAYER_WANTED_LEVEL, &[me[0], me[1]]) };
-                    }
-                }
-                // SAFETY: forwarded from this function's contract.
-                let after = unsafe { self.wanted_level(ped) }.unwrap_or(-1);
-                WANTED.store(after, Ordering::Relaxed);
-                Ok(format!("wanted level {now} -> {level} asked, now {after}"))
-            }
+            // SAFETY: forwarded from this function's contract.
+            Request::Wanted(level) => unsafe { self.wanted(level) },
             Request::Time {
                 hour,
                 minute,
@@ -722,7 +755,19 @@ impl Game {
                 unsafe { clear() };
                 Ok("weather runs again".into())
             }
-            Request::Spawn(key) => {
+            Request::Spawn(key) if self.natives.find(nat::N::REQUEST_MODEL.hash).is_some() => {
+                // v0.3.1 spawned at once and a model not yet in memory gave nothing. The model is asked for first
+                // (REQUEST_MODEL with the 64-bit key, as MandyMenu does: `src/spawn.rs:536-552`, GPL-3.0) and held
+                // for SPAWN_HOLD before the spawn; HAS_MODEL_LOADED is not polled (MandyMenu: it faults off a script).
+                // SAFETY: forwarded from this function's contract; REQUEST_MODEL takes the key and a flag.
+                unsafe { self.call(nat::N::REQUEST_MODEL, &[key, 1]) }?;
+                *SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, Instant::now()));
+                Ok(format!(
+                    "vehicle {key:#018x}: model asked for, spawned in {} ms (model hold)",
+                    SPAWN_HOLD.as_millis()
+                ))
+            }
+            Request::Spawn(key) | Request::SpawnHeld(key) => {
                 let ped = self.ped().ok_or("no player")?;
                 let spawn = self.spawn_function()?;
                 let call: unsafe extern "win64" fn(u64) =
@@ -822,6 +867,9 @@ impl Game {
             Request::Viper(feat, on) => unsafe { self.viper(feat, on) },
             Request::Character(hash) => unsafe { self.start_character(hash, frame) },
             Request::Port(extra, value) => unsafe { self.do_extra(extra, value, frame) },
+            Request::More(m, value) => unsafe { self.more(m, value) },
+            Request::Heal => unsafe { self.heal(frame) },
+            Request::Money(amount) => unsafe { self.start_money(amount, frame) },
         }
     }
 
@@ -979,11 +1027,24 @@ impl Game {
         for request in asked {
             // SAFETY: forwarded from this function's contract.
             match unsafe { self.perform(&request, frame) } {
-                Ok(line) => log(&format!("update {frame}: {line}")),
+                Ok(line) => {
+                    log(&format!("update {frame}: {line}"));
+                    if matches!(request, Request::Heal | Request::Wanted(_)) {
+                        knobs::notify(line, false);
+                    }
+                }
                 Err(why) => {
                     log(&format!("update {frame}: {request:?} not done: {why}"));
-                    if matches!(request, Request::Spawn(_) | Request::Character(_))
-                        || viper::is_waypoint(&request)
+                    if matches!(
+                        request,
+                        Request::Spawn(_)
+                            | Request::Character(_)
+                            | Request::More(..)
+                            | Request::Port(..)
+                            | Request::Heal
+                            | Request::Wanted(_)
+                            | Request::Money(_)
+                    ) || viper::is_waypoint(&request)
                     {
                         knobs::notify(why, true);
                     }
@@ -991,19 +1052,35 @@ impl Game {
             }
         }
         let never = NEVER_WANTED.load(Ordering::Relaxed);
-        if (SAMPLE.swap(false, Ordering::Relaxed) || never)
-            && self.sites.has(WANTED_SITES)
-            && let Some(ped) = self.ped()
-        {
+        // SAFETY: forwarded from this function's contract.
+        unsafe { self.keep_never_wanted(never, frame) };
+        if SAMPLE.swap(false, Ordering::Relaxed) || never {
             // SAFETY: forwarded from this function's contract.
-            let level = unsafe { self.wanted_level(ped) }.unwrap_or(-1);
+            let level = unsafe { self.wanted_now() }.unwrap_or(-1);
             WANTED.store(level, Ordering::Relaxed);
             if never && level > 0 {
                 // SAFETY: forwarded from this function's contract.
-                if let Err(why) = unsafe { self.perform(&Request::Wanted(0), frame) } {
-                    log(&format!("update {frame}: never wanted: {why}"));
+                match unsafe { self.wanted(0) } {
+                    Ok(line) => log(&format!("update {frame}: never wanted: {line}")),
+                    Err(why) => log(&format!("update {frame}: never wanted: {why}")),
                 }
             }
+        }
+        if let Some(key) = spawn_held_due() {
+            // SAFETY: forwarded from this function's contract.
+            match unsafe { self.perform(&Request::SpawnHeld(key), frame) } {
+                Ok(line) => log(&format!("update {frame}: {line}")),
+                Err(why) => {
+                    log(&format!("update {frame}: held spawn not done: {why}"));
+                    knobs::notify(why, true);
+                }
+            }
+        }
+        // SAFETY: forwarded from this function's contract.
+        unsafe { self.keep_more(frame) };
+        if risky::busy() {
+            // SAFETY: forwarded from this function's contract.
+            unsafe { self.keep_money(frame) };
         }
         if WORLD_ON.load(Ordering::Relaxed)
             && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY
@@ -1069,6 +1146,9 @@ fn work_waits(frame: u64) -> bool {
         || (frame.is_multiple_of(30) && (NEVER_WANTED.load(Ordering::Relaxed) || CLOCK_SYNC.load(Ordering::Relaxed)))
         || (GOD.load(Ordering::Relaxed) && frame >= GOD_AT.load(Ordering::Relaxed) + GOD_EVERY)
         || (WORLD_ON.load(Ordering::Relaxed) && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY)
+        || more::every_frame()
+        || risky::busy()
+        || SPAWN_HELD.lock().is_ok_and(|h| h.is_some())
         || viper::keep_due(frame)
         || viper_port::keep_due(frame)
         || viper_port::busy()
@@ -1209,6 +1289,9 @@ fn ours(id: &str) -> bool {
         || viper::feat(id).is_some()
         || viper_port::feat(id).is_some()
         || viper::dimmed(id).is_some()
+        || more::feat(id).is_some()
+        || more::no_native(id)
+        || risky::ours(id)
         || TIMES.iter().any(|(row, _, _)| *row == id)
         || matches!(
             id,
@@ -1253,8 +1336,20 @@ fn available(id: &str) -> Option<Result<(), String>> {
                 .and_then(|()| viper_port::missing(game, extra).map_or(Ok(()), Err)),
         );
     }
+    if more::no_native(id) {
+        return Some(Err(more::NO_NATIVE.to_owned()));
+    }
+    if let Some(m) = more::feat(id) {
+        return Some(
+            game.ready(&[], false)
+                .and_then(|()| more::missing(game, m).map_or(Ok(()), Err)),
+        );
+    }
+    if risky::ours(id) {
+        return Some(game.ready(&[], false).and_then(|()| risky::missing(game)));
+    }
     Some(match id {
-        "player.heal" => game.ready(CHEAT_SITES, true),
+        "player.heal" => game.heal_ready(),
         "world.inspect" => game.ready(&[], false),
         "hotkey.spawn_vehicle" => game
             .ready(&[Site::CheatTable, Site::PlayerPed], true)
@@ -1275,9 +1370,7 @@ fn available(id: &str) -> Option<Result<(), String>> {
             .ready(&[], true)
             .and_then(|()| character::missing(game).map_or(Ok(()), Err)),
         "weapons.pickup" => game.ready(&[], true),
-        "player.wanted" | "player.clear_wanted" | "player.never_wanted" => {
-            game.ready(WANTED_SITES, true)
-        }
+        "player.wanted" | "player.clear_wanted" | "player.never_wanted" => game.wanted_ready(),
         "time.hour" | "time.forward" | "time.back" | "time.system" => {
             game.ready(CLOCK_SITES, false)
         }
@@ -1301,6 +1394,12 @@ fn value(id: &str) -> Option<Value> {
     if let Some(extra) = viper_port::feat(id)
         && let Some(v) = viper_port::value(extra)
     {
+        return Some(v);
+    }
+    if let Some(m) = more::feat(id) {
+        return Some(more::value(m));
+    }
+    if let Some(v) = risky::value(id) {
         return Some(v);
     }
     let game = GAME.get()?;
@@ -1360,10 +1459,36 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         ask(Request::Port(extra, value));
         return Some(Ok(Some(format!("Asked the title: {id}."))));
     }
+    if more::no_native(id) {
+        return Some(Err(more::NO_NATIVE.to_owned()));
+    }
+    if let Some(m) = more::feat(id) {
+        return Some(more::ask(m, value).map(|_| {
+            ask(Request::More(m, value));
+            let state = match value {
+                Value::Bool(true) => " on",
+                Value::Bool(false) => " off",
+                _ => "",
+            };
+            Some(format!("Asked the game: {id}{state}."))
+        }));
+    }
+    if risky::ours(id) {
+        return Some(risky::apply(id, value).map(|asked_for| {
+            if let Some(amount) = asked_for {
+                ask(Request::Money(amount));
+                Some(format!(
+                    "Money (ONLINE/RISKY): ${amount} asked for; every step is in ghst-trainer.log."
+                ))
+            } else {
+                Some("Amount chosen.".to_owned())
+            }
+        }));
+    }
     Some(match (id, value) {
         ("player.heal", _) => asked(
-            Request::Cheat(CHEAT_HEALTH),
-            "Asked the title for its own health cheat.".into(),
+            Request::Heal,
+            "Healing: natives first, the game's cheat if still short.".into(),
         ),
         ("hotkey.spawn_vehicle", _) => {
             let name = viper::config().vehicle.clone();
@@ -1440,9 +1565,14 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             let level = level.round().clamp(0.0, 6.0) as i32;
             // Shown at once; the title's answer replaces it at its next update.
             WANTED.store(level, Ordering::Relaxed);
+            let note = if NEVER_WANTED.load(Ordering::Relaxed) && level > 0 {
+                " Never wanted is on, so it is cleared again at once: turn Never wanted off first."
+            } else {
+                ""
+            };
             asked(
                 Request::Wanted(level),
-                format!("Asked for wanted level {level}."),
+                format!("Asked for wanted level {level}.{note}"),
             )
         }
         ("player.clear_wanted", _) => asked(
@@ -1872,6 +2002,24 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
     for line in viper::report(&game) {
         log(&format!("game actions: VIper row {line}"));
     }
+    // SAFETY: the image `info` was read from.
+    unsafe { risky::check(base, info) };
+    for line in more::report(&game) {
+        log(&format!("game actions: v0.4.0 row {line}"));
+    }
+    log(&format!(
+        "game actions: heal by natives {}, by the cheat {}; wanted by natives {}, by the title's function {}",
+        game.has_natives(&fixes::HEAL_NATIVES),
+        game.sites.has(CHEAT_SITES),
+        game.has_natives(&fixes::WANTED_NATIVES),
+        game.sites.has(WANTED_SITES)
+    ));
+    log(&format!(
+        "game actions: money (ONLINE/RISKY) {}",
+        risky::missing(&game)
+            .err()
+            .unwrap_or_else(|| "ready".into())
+    ));
     WORLD_ON.store(
         [PLAYER_PED_ID, GET_ENTITY_COORDS]
             .iter()
@@ -2046,7 +2194,8 @@ mod tests {
                 || id.starts_with("teleport.")
                 || id.starts_with("menu.")
                 || id.starts_with("settings.")
-                || id.starts_with("hdr.");
+                || id.starts_with("hdr.")
+                || *id == "world.mission_patches";
             assert_eq!(ours(id), !menus, "{id}");
         }
         for id in [

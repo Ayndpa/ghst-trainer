@@ -768,6 +768,7 @@ fn draw_chrome(
             T.fog
         };
         icon(c, tab_icon(tab.name), cx, y_tabs + f(25.0), col, s);
+        star(c, tab.badge, cx + f(16.0), y_tabs + f(12.0), f(4.0));
     }
 
     // Section bar.
@@ -1275,6 +1276,8 @@ fn draw_row(
         }
     }
     c.text(&fonts.body, tx, ty, &label, fg, true, None, 0);
+    let lw = fonts.body.measure(&label) as f32;
+    star(c, r.badge, tx as f32 + lw + f(10.0), y + f(19.0), f(5.5));
     if let Some(chip) = &r.chip {
         draw_chip(c, fonts, ox + pw - f(28.0) - right_w, y, chip, s, stroke);
     }
@@ -1293,6 +1296,31 @@ fn draw_row(
         stroke,
         fg,
     );
+}
+
+/// Green: new and checked; orange: new, test it in the game.
+const STAR_NEW: Colour = [120, 220, 110, 255];
+const STAR_TEST: Colour = [255, 140, 50, 255];
+
+/// A five-pointed star drawn from triangles (no glyph needed), centred at (`cx`, `cy`), `r` to its points.
+fn star(c: &mut Canvas, badge: crate::model::Badge, cx: f32, cy: f32, r: f32) {
+    let col = match badge {
+        crate::model::Badge::None => return,
+        crate::model::Badge::New => STAR_NEW,
+        crate::model::Badge::NewTest => STAR_TEST,
+    };
+    let at = |k: usize, rad: f32| {
+        let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::PI / 5.0;
+        [cx + rad * a.cos(), cy + rad * a.sin()]
+    };
+    for k in 0..10 {
+        let (r0, r1) = if k % 2 == 0 {
+            (r, r * 0.45)
+        } else {
+            (r * 0.45, r)
+        };
+        c.tri([cx, cy], at(k, r0), at(k + 1, r1), col);
+    }
 }
 
 fn right_width(fonts: &Fonts, r: &crate::model::Row, s: f32) -> f32 {
@@ -2104,6 +2132,7 @@ mod tests {
                     group_header: false,
                     chip: None,
                     match_ranges: vec![],
+                    badge: Default::default(),
                 },
                 Row {
                     label: "Invincible".into(),
@@ -2112,6 +2141,7 @@ mod tests {
                     group_header: false,
                     chip: None,
                     match_ranges: vec![],
+                    badge: Default::default(),
                 },
                 Row {
                     label: "Wanted level".into(),
@@ -2124,6 +2154,7 @@ mod tests {
                     group_header: false,
                     chip: None,
                     match_ranges: vec![],
+                    badge: Default::default(),
                 },
             ],
             highlight: 1,
@@ -2152,6 +2183,7 @@ mod tests {
             .map(|name| crate::model::TabView {
                 name,
                 enabled: true,
+                badge: Default::default(),
             })
             .collect(),
             tab: 0,

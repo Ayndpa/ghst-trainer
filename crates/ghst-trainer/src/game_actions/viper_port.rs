@@ -164,6 +164,11 @@ pub fn configure(config: &Config) {
     PROP.store(config.prop, Ordering::Relaxed);
 }
 
+/// What [`Game::patch_skip_checkpoint`] says when no mission's scripts are loaded.
+const NOT_IN_MISSION: &str = "not loaded (not in a mission)";
+/// Whether "waiting" was said (so it is logged once per mission).
+static CP_SAID: AtomicBool = AtomicBool::new(false);
+
 pub fn mission_patches() -> bool {
     leonida_menu::config::mission_patches()
 }
@@ -461,6 +466,18 @@ impl Game {
         }
         if SKIP_CP.load(Ordering::Relaxed) && mission_patches() {
             match self.patch_skip_checkpoint(true) {
+                Ok("applied") => {
+                    CP_SAID.store(false, Ordering::Relaxed);
+                    log(&format!(
+                        "update {frame}: skip checkpoint: a mission loaded; its scripts patched"
+                    ));
+                    knobs::notify("Skip checkpoint on fail: applied to this mission.", false);
+                }
+                Ok(NOT_IN_MISSION) if !CP_SAID.swap(true, Ordering::Relaxed) => {
+                    log(&format!(
+                        "update {frame}: skip checkpoint: the mission ended; waiting for the next"
+                    ));
+                }
                 Ok(_) => {}
                 Err(why) => log(&format!("update {frame}: skip checkpoint: {why}")),
             }
@@ -1169,18 +1186,29 @@ impl Game {
             return Err(patches_off());
         }
         let status = self.patch_skip_checkpoint(on)?;
-        SKIP_CP.store(on && status != "not loaded", Ordering::Relaxed);
-        if !on {
-            SKIP_CP.store(false, Ordering::Relaxed);
-        }
-        Ok(format!("skip checkpoint on fail: {status}"))
+        // v0.4.0 fix: v0.3.1 compared the status with "not loaded" while it is "not loaded (not in a mission)"; the
+        // toggle now says plainly that it waits, and stays on to be applied when a mission's scripts load.
+        SKIP_CP.store(on, Ordering::Relaxed);
+        CP_SAID.store(status == NOT_IN_MISSION, Ordering::Relaxed);
+        let line = match (on, status) {
+            (true, NOT_IN_MISSION) => {
+                "skip checkpoint on fail: on, waiting: no mission is loaded; patched when one loads"
+                    .to_owned()
+            }
+            _ => format!(
+                "skip checkpoint on fail: {}: {status}",
+                if on { "on" } else { "off" }
+            ),
+        };
+        knobs::notify(&line, false);
+        Ok(line)
     }
 
     fn patch_skip_checkpoint(&self, on: bool) -> Result<&'static str, String> {
         let mut plan = Vec::new();
         for p in SKIP_PATCHES {
             let Some((code, len)) = self.module_code(p.module) else {
-                return Ok("not loaded (not in a mission)");
+                return Ok(NOT_IN_MISSION);
             };
             if p.off + p.new.len() > len {
                 return Err("skip-checkpoint script bytes did not match this build".into());
@@ -1285,11 +1313,32 @@ impl Game {
     }
 
     unsafe fn skip_cutscene(&self) -> Result<String, String> {
-        let n = unsafe { self.skip_cutscenes(false)? };
+        let scenes = unsafe { self.read_scenes()? }.len();
+        let mut n = unsafe { self.skip_cutscenes(false)? };
+        let mut forced = false;
+        // v0.4.0 fallback: a scene the script has not yet marked skippable was left playing. With mission script
+        // patches allowed, it is marked skippable (VIper's force path, `skip_cutscenes(true)`) and tried again.
+        if n == 0 && mission_patches() {
+            n = unsafe { self.skip_cutscenes(true)? };
+            forced = true;
+        }
+        log(&format!(
+            "cutscene: {scenes} anim scene(s) read; {n} skipped{}",
+            if forced {
+                " (forced: marked skippable first)"
+            } else {
+                ""
+            }
+        ));
         let line = if n > 0 {
-            format!("skipped {n} cutscene(s)")
+            format!(
+                "skipped {n} cutscene(s){}",
+                if forced { " (forced)" } else { "" }
+            )
+        } else if mission_patches() {
+            "No cutscene could be skipped now (none playing).".into()
         } else {
-            "No cutscene could be skipped now (none playing, or the game doesn't allow skipping it yet).".into()
+            "No cutscene could be skipped now (none playing, or not skippable yet: Settings > Allow mission script patches lets it force one).".into()
         };
         knobs::notify(&line, n == 0);
         log(&format!("cutscene: {line}"));
