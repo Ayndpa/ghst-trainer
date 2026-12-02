@@ -443,6 +443,14 @@ impl Backend for Leonida {
                 let word = MOTION_LABELS[i.min(2)].to_ascii_lowercase();
                 let _ = crate::config::write_setting("motion", &word);
             }
+            ("settings.mission_patches", Value::Bool(on)) => {
+                let saved = crate::config::set_mission_patches(on).err().map(|why| format!(" ({why}; this session only)")).unwrap_or_default();
+                return Ok(Some(if on {
+                    format!("Mission script patches ON: Skip mission and Skip checkpoint on fail can patch story-script bytes now; they can clash with other mods{saved}.")
+                } else {
+                    format!("Mission script patches off: Skip mission and Skip checkpoint on fail are dimmed again{saved}.")
+                }));
+            }
             ("settings.hotkeys", _) => {
                 return Ok(Some(format!("F4 menu; {}.", crate::hotkeys::bindings().describe())));
             }
@@ -613,5 +621,19 @@ mod tests {
         knobs::MENU_SCALE.set(1.0);
         assert!(b.set("settings.about", Value::None).unwrap().unwrap().contains("F4"));
         assert!(b.set("settings.hotkeys", Value::None).unwrap().unwrap().contains("Shift+F10 invincible"));
+    }
+
+    #[test]
+    fn the_mission_patches_toggle_really_turns_them_on_and_off() {
+        // v0.3.1 bug: the Settings toggle fell through to nothing, so Skip mission and Skip checkpoint stayed
+        // dimmed whatever was picked (only the ini key worked).
+        let _one = knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut b = Leonida::new(Box::new(NotYet));
+        let line = b.set("settings.mission_patches", Value::Bool(true)).unwrap().unwrap();
+        assert!(crate::config::mission_patches());
+        assert_eq!(b.value("settings.mission_patches"), Value::Bool(true));
+        assert!(line.contains("Skip mission"), "{line}");
+        b.set("settings.mission_patches", Value::Bool(false)).unwrap();
+        assert!(!crate::config::mission_patches());
     }
 }
