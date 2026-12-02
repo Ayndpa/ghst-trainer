@@ -145,6 +145,9 @@ static QUEUE: Mutex<VecDeque<Request>> = Mutex::new(VecDeque::new());
 /// Times the hook ran (the title's update steps), and times our deferred work ran: inside the hook's own call,
 /// and later, at the queue's point of rest.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
+/// Whether the last look found a player, and whether the log has said anything about it yet ([`player_logged`]).
+static PLAYER_SEEN: AtomicBool = AtomicBool::new(false);
+static NO_PLAYER_SAID: AtomicBool = AtomicBool::new(false);
 static RAN_AT_ONCE: AtomicU64 = AtomicU64::new(0);
 static RAN_LATER: AtomicU64 = AtomicU64::new(0);
 static IN_HOOK: AtomicBool = AtomicBool::new(false);
@@ -560,10 +563,10 @@ impl Game {
             );
         }
         if FRAMES.load(Ordering::Relaxed) == 0 {
-            return Err("Not yet: the title's update has not run (still loading).".into());
+            return Err("Not yet (step 4 of 4, the game's update): hooked and scanned, but the game has not run its update through the hook yet (still loading?).".into());
         }
-        if needs_player && self.ped().is_none() {
-            return Err("Not yet: there is no player in the world.".into());
+        if needs_player && !player_logged(self.ped().is_some()) {
+            return Err("Not yet (in the world): the game runs through the hook, but it has no player yet (loading screen, menu or cutscene?).".into());
         }
         Ok(())
     }
@@ -1262,14 +1265,32 @@ pub fn teleports_ready() -> Result<(), String> {
     game.ready(&[], true)
 }
 
+/// Whether there is a player, logging the first time there is none and when one turns up after that (so a log
+/// tells "hooked, but no player yet" apart from the earlier steps).
+fn player_logged(there: bool) -> bool {
+    if there != PLAYER_SEEN.swap(there, Ordering::Relaxed)
+        || !NO_PLAYER_SAID.swap(true, Ordering::Relaxed)
+    {
+        log(&if there {
+            "init: a player is in the world now; the game rows that need one work".to_owned()
+        } else {
+            format!(
+                "init: hooked and scanned, the game's update ran {} times through the hook, but the player's ped is not set yet (rows that need a player wait)",
+                FRAMES.load(Ordering::Relaxed)
+            )
+        });
+    }
+    there
+}
+
 /// The game actions when they run: the title's code found and its update hooked.
 fn running() -> Result<&'static Game, String> {
     if let Some(game) = GAME.get() {
         return Ok(game);
     }
-    Err(init()
-        .reason(since_attach())
-        .unwrap_or_else(|| "Not yet: the game's code is being set up.".into()))
+    Err(init().reason(since_attach()).unwrap_or_else(|| {
+        "Not yet (step 3 of 4, the scan): the game's code is being set up.".into()
+    }))
 }
 
 fn init() -> MutexGuard<'static, Init> {
@@ -1754,18 +1775,19 @@ unsafe fn hook_sites(base: usize, info: &ImageInfo) -> Option<(usize, usize)> {
     Some((found.get(Site::HookCall)?, found.get(Site::CheatsUpdate)?))
 }
 
-/// Looks at an image VIctory mapped (`victory-image-*.dll`) for the game's cheat input function and, if it is there,
-/// redirects the game's call of it through [`frame_hook`] (which calls that function first, whatever else happens).
-/// Everything else (the full pattern scan, the natives, VIper's engine sites) is done on a thread of ours ([`scan`]).
+/// Looks at an image the loader mapped (`darner-image-*.dll` or `victory-image-*.dll`) for the game's cheat input
+/// function and, if it is there, redirects the game's call of it through [`frame_hook`] (which calls that function
+/// first, whatever else happens). Everything else (the full pattern scan, the natives, VIper's engine sites) is done
+/// on a thread of ours ([`scan`]).
 ///
 /// From the DLL-load notification (`under_loader_lock`: before any title code runs, and only if no other look is
 /// under way) or from the [`watchdog`] (the game may have been mapped before the trainer was loaded, or the
-/// notification missed it: the hook then goes in while the game runs). VIctory sets `IMAGE_FILE_DLL` on its copy of
-/// the game's executable as on the title's own DLLs (`victory-loader/src/prepare.rs`), so which image is the game is
-/// told by the cheat input function in it, not by that flag.
+/// notification missed it: the hook then goes in while the game runs). Darner and VIctory set `IMAGE_FILE_DLL` on
+/// their copy of the game's executable as on the title's own DLLs (`{darner,victory}-loader/src/prepare.rs`), so
+/// which image is the game is told by the cheat input function in it, not by that flag.
 ///
 /// # Safety
-/// `base` is a mapped image of VIctory's that stays mapped.
+/// `base` is a mapped image of the loader's (Darner or VIctory) that stays mapped.
 #[cfg(windows)]
 pub unsafe fn offer_image(base: usize, name: &str, under_loader_lock: bool) {
     let _one = if under_loader_lock {
@@ -1801,8 +1823,9 @@ pub unsafe fn offer_image(base: usize, name: &str, under_loader_lock: bool) {
     } else {
         "found by the watchdog"
     };
+    let loader = crate::hook::title_image_loader(name).unwrap_or("an unknown loader");
     log(&format!(
-        "init: {name} at {base:#x} ({when}): {:#x} bytes, executable stamp {:#010x}, IMAGE_FILE_DLL {}",
+        "init: {name} at {base:#x} ({when}; mapped by {loader}): {:#x} bytes, executable stamp {:#010x}, IMAGE_FILE_DLL {}",
         info.size_of_image, info.timestamp, info.is_dll
     ));
     // SAFETY: forwarded from this function's contract; its headers just read.
@@ -1832,7 +1855,7 @@ pub unsafe fn offer_image(base: usize, name: &str, under_loader_lock: bool) {
         "while it runs"
     };
     log(&format!(
-        "init: chose {name} as the game's image: it holds the cheat input function ({name}+{update:#x}); hooked its call at +{call:#x} ({late}); scanning on a thread of ours"
+        "init: chose {name} ({loader}'s copy) as the game's image: it holds the cheat input function ({name}+{update:#x}); hooked its call at +{call:#x} ({late}); scanning on a thread of ours"
     ));
     let spawned = std::thread::Builder::new()
         .name("ghst-trainer-scan".into())
@@ -1872,8 +1895,8 @@ unsafe fn scan(base: usize, info: &ImageInfo) {
 }
 
 /// The thread that makes sure the game actions get going: at once and then every [`crate::init::LOOK_EVERY_MS`] it
-/// looks through the process's modules for VIctory's images (the game may have been mapped before the trainer, or
-/// the notification missed it), runs a failed scan again, logs while it waits, and stops once ready or off.
+/// looks through the process's modules for Darner's or VIctory's images (the game may have been mapped before the
+/// trainer, or the notification missed it), runs a failed scan again, logs while it waits, and stops once ready or off.
 #[cfg(windows)]
 pub fn watchdog() {
     let spawned = std::thread::Builder::new().name("ghst-trainer-init".into()).spawn(|| {
@@ -1885,9 +1908,11 @@ pub fn watchdog() {
                 Next::Stop => break,
                 Next::LookForImage => {
                     init().looked(now);
-                    for (base, name) in crate::hook::loaded_modules() {
+                    let modules = crate::hook::loaded_modules();
+                    init().saw_modules(modules.len());
+                    for (base, name) in modules {
                         if crate::hook::is_title_image(&name) {
-                            // SAFETY: a module the loader has mapped; VIctory never unloads its images.
+                            // SAFETY: a module the loader has mapped; Darner and VIctory never unload their images.
                             unsafe { offer_image(base, &name, false) };
                         }
                     }

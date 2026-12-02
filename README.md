@@ -21,6 +21,26 @@ Repository: <https://github.com/yrndeen/ghst-trainer> (formerly `yrndeen/leonida
    and F6's weapons.
 4. Start the game through VIctory as usual. VIctory's console should say `Mod ghst-trainer loaded (...)`.
 
+**Money** is off unless you add `money = yes` under `[risky]` in `ghst-trainer.ini` (beside the DLL). The
+example ini, `ghst-trainer.example.ini`, ships in the release zip: copy it as `ghst-trainer.ini` and change that line.
+Read "Known risks" first.
+
+### Using GHST with Darner
+
+[Darner](https://codeberg.org/TrustNo1-Coder/Darner) is VIctory's renamed successor, and it loads mods the same way. From v0.4.1, GHST
+recognises Darner's copy of the game (`darner-image-*.dll`) as well as VIctory's (`victory-image-*.dll`).
+
+1. Put `ghst-trainer.dll` in `%LOCALAPPDATA%\darner\mods`, or `%DARNER_HOME%\mods` if you set `DARNER_HOME`.
+   Create the `mods` folder if it isn't there. If Darner moved an old `%LOCALAPPDATA%\victory` folder, that old
+   path is now a link to the same folder.
+2. The ini is optional. If you want one, `ghst-trainer.ini` goes beside the DLL, in the same `mods` folder, and
+   so does `ghst-trainer.log`.
+3. Start the game with Darner. Its console should say `Mod ghst-trainer loaded (...)`. The log's first line names
+   the host program and the loader, and the `init:` lines say `mapped by Darner`.
+
+Checked against Darner v2026.12.01.02's source code, but GHST v0.4.1 has **not been tried in the game under Darner** yet. If a row says `Not yet (step N of 4, ...)`, send
+`ghst-trainer.log` with it: the step shows how far GHST got.
+
 **Uninstall:** delete `ghst-trainer.dll` (and `ghst-trainer.ini`, `ghst-trainer.log` if there) from the mods
 folder. Nothing else is changed: no game files, no settings and no VIctory files.
 
@@ -107,10 +127,23 @@ sites and of VIper's engine sites were found (and for each one missing, why), wh
 VIper row as on or DIMMED with the reason, and every action you asked for. If something stays dimmed, look here
 first.
 
-Start-up lines begin with `init:`: each image VIctory maps (`victory-image-*.dll`), which one was chosen as the game
-and why (it holds the game's cheat input function), when the hook went in, each scan and its result, and a line every
-30 s while the game rows are not ready yet. Until they are, every game row says why (still waiting for the game,
-looking for its code, or "scan failed: ..." with what was missing).
+Start-up lines begin with `init:`. They cover:
+- each image the loader maps (`darner-image-*.dll` from Darner, `victory-image-*.dll` from VIctory) and which
+  loader mapped it;
+- which image was chosen as the game, and why (it holds the game's cheat input function);
+- when the hook went in, each scan and its result;
+- a line every 30 s while the game rows are not ready yet;
+- whether the game has a player yet.
+
+Until the game rows are ready, each one names the step that is missing:
+
+| Step | Message |
+|---|---|
+| 1 | No `darner-image-*.dll` or `victory-image-*.dll` among the modules loaded yet |
+| 2 | None of the loader's images holds the game's cheat input function |
+| 3 | Scanning for the game's code, or "scan failed: ..." with what was missing |
+| 4 | The game hasn't run its update through the hook yet (still loading) |
+| In the world | Everything works, but the game has no player yet (loading screen, menu or cutscene) |
 
 ## Settings (environment variables, all optional)
 
@@ -225,6 +258,10 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   about every 2 s. If the story has locked or broken the relationship, the menu says so.
 
 ## Status
+
+v0.4.1 makes GHST work under Darner. Darner names its copy of the game `darner-image-*.dll`, so v0.4.0 never found
+the game there and its game rows stayed on "Not yet". The "Not yet" lines now name the missing step. Nothing else
+changed, and it hasn't been tried in the game under Darner yet.
 
 Written against VIctory-NVIDIA commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf` (image loading rechecked against `5fabb46e`) and VIper's `viper-layout` for the
 1.0.2.1 executable. The unit tests and the Windows build run in CI on every push. The game actions follow Mandy's
