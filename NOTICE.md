@@ -76,3 +76,7 @@ No game files, keys, executables, addresses of a run or code of the title are in
 code is found at run time by byte patterns (Mandy's) and VIper's published site bytes, in the user's own copy, on
 the user's PC. The vehicle and weapon names are the game's display strings as listed in the native database
 above; they belong to their owners.
+
+## v0.4.0: ViceHook/ViceMenu (MIT), gta6master (MIT), MandyMenu (GPL-3.0-or-later)
+
+See [THIRD_PARTY.md](THIRD_PARTY.md): what each gives, under which license, and in which files.

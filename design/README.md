@@ -20,3 +20,6 @@ Differences from the spec that the immediate-mode renderer (or this port) does n
   Enter is held) is approximated or skipped. A 6 ms paint budget forces Reduced motion for that
   session. Opacity scales token alphas relative to the 90% default.
 - Linux previews use the Dots bitmap font, not Segoe UI.
+
+v0.4.0 adds only the star badges (green: new and checked; orange: new or fixed, to test) after a row's name and
+on its tab; `design/ui-v0.4.0-preview.png` is written by the same ignored test (`app.rs`).

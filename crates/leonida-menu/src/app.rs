@@ -566,7 +566,7 @@ mod tests {
         let l = app.repaint(1.0).expect("preview paint");
         let rgb = l.over([12, 16, 20, 255]);
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../design/ui-v0.3.1-preview.png");
+            .join("../../design/ui-v0.4.0-preview.png");
         crate::paint::write_png(&path, l.width, l.height, &rgb).expect("write preview png");
     }
 
