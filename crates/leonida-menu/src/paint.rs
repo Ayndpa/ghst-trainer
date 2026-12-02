@@ -1298,17 +1298,31 @@ fn draw_row(
     );
 }
 
-/// Green: new and checked; orange: new, test it in the game.
+/// Green: new and checked; orange: new or changed, test it in the game; red: broken; grey: pending.
 const STAR_NEW: Colour = [120, 220, 110, 255];
 const STAR_TEST: Colour = [255, 140, 50, 255];
+const STAR_BROKEN: Colour = [235, 70, 70, 255];
+const STAR_PENDING: Colour = [150, 150, 150, 255];
+
+/// The stars of `badge`, side by side from (`cx`, `cy`): green, orange, red, grey.
+fn star(c: &mut Canvas, badge: crate::model::Badge, cx: f32, cy: f32, r: f32) {
+    use crate::model::Badge;
+    let mut cx = cx;
+    for (kind, col) in [
+        (Badge::NEW, STAR_NEW),
+        (Badge::TEST, STAR_TEST),
+        (Badge::BROKEN, STAR_BROKEN),
+        (Badge::PENDING, STAR_PENDING),
+    ] {
+        if badge.has(kind) {
+            one_star(c, col, cx, cy, r);
+            cx += r * 2.4;
+        }
+    }
+}
 
 /// A five-pointed star drawn from triangles (no glyph needed), centred at (`cx`, `cy`), `r` to its points.
-fn star(c: &mut Canvas, badge: crate::model::Badge, cx: f32, cy: f32, r: f32) {
-    let col = match badge {
-        crate::model::Badge::None => return,
-        crate::model::Badge::New => STAR_NEW,
-        crate::model::Badge::NewTest => STAR_TEST,
-    };
+fn one_star(c: &mut Canvas, col: Colour, cx: f32, cy: f32, r: f32) {
     let at = |k: usize, rad: f32| {
         let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::PI / 5.0;
         [cx + rad * a.cos(), cy + rad * a.sin()]
@@ -2135,7 +2149,7 @@ mod tests {
                     badge: Default::default(),
                 },
                 Row {
-                    label: "Invincible".into(),
+                    label: "God mode".into(),
                     right: Right::Toggle(true),
                     enabled: true,
                     group_header: false,

@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.4.5
+
+From acedeeno's v0.4.2 log (neon crash) and requests:
+
+- **Neon.** The v0.4.2 row "Neon" called `SUPPRESS_NEONS_ON_VEHICLE` (NativeDB: inferred-medium), which hides neons
+  and cannot turn one on. The row "Light colour" next to it called `_SET_LIGHTS_COLOR_FOR_ENTITY` (NativeDB:
+  "guide"), which sets the **headlight** colour. That is why changing the "neon colour" changed the headlights. The
+  log has "Neon on" at 1679.7 s, five light colours (Black, Red, Orange, Yellow, Green) at 1681.7-1692.9 s, and then
+  nothing: the game was gone after the last one. The cause of the crash itself is not proven (the native's argument
+  types are only a guess).
+  - New rows **Neon front, Neon sides, Neon rear** and **Neon colour**: dimmed. The game's native table has no native to
+    turn a zone on or set a neon colour, and VIper, KillianG, gta6master and fro-trainer have none either.
+  - The old Neon and Light colour rows are gone; the Light colour row is back as a dimmed row and calls nothing.
+  - The vehicle Dirt row was checked: `SET_VEHICLE_DIRT_LEVEL` is corroborated (gta6master calls the same hash with a
+    vehicle and a float), our call passes the same, and the log shows no use of it. No change.
+- **God mode.** The Player row "Invincible" is now "God mode" (same behaviour). The ini key stays `invincible`, so
+  existing ini files keep working; only its comment changed.
+- **Stars.** The menu's star system now has four colours, which can combine: green = new and checked, orange = new or
+  changed (test it in the game), red = broken, grey = pending. v0.4.5 stars what it touched and what is untested from
+  v0.4.3 and v0.4.4: God mode (orange); Set cash (green and orange); Add money, Amount and Stars (orange); the four neon
+  rows (green and grey); Light colour (red and grey). Settings > Stars shows the legend.
+
 ## v0.4.4
 
 acedeeno asked for cash past the game's $20,000 limit ("make the limit 2m").

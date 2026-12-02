@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use leonida_menu::knobs;
 use leonida_menu::model::Value;
-use leonida_menu::tree::{ATTRIBUTE_LABELS, GRAVITY_LABELS, PALETTE, WEAPON_SETS};
+use leonida_menu::tree::{ATTRIBUTE_LABELS, GRAVITY_LABELS, WEAPON_SETS};
 
 use super::nat::{self, N, f, out_f, out_i, out_v3, v3};
 use super::{Game, joaat};
@@ -63,8 +63,6 @@ pub enum M {
     Juggernaut,
     JuggernautStrength,
     Nitrous,
-    Neon,
-    LightColour,
     // Teleport.
     Forward50,
     Up10,
@@ -98,18 +96,32 @@ pub enum M {
 /// Customize rows no native of this game's table can do: shown dimmed, with why.
 pub const NO_NATIVE: &str = "Not in this game: the GTA VI native table (NativeDB, 6829 natives for 1.0.2.1) has no setter for this (no vehicle colour, mod, tint or wheel natives).";
 
-/// Whether `id` is a Customize row with no native.
+/// The neon rows: v0.4.2's single Neon toggle called SUPPRESS_NEONS_ON_VEHICLE (inferred-medium), which hides neons
+/// and cannot turn one on, so "Neon on" did nothing visible. The table has no native to turn a zone (front, sides,
+/// rear) on or to set a neon colour; VIper's `Vehicle::set_neon_color` is only an open feature request
+/// (`README.md`, "Requesting Missing VIper APIs"), and gta6master, KillianG and fro-trainer have no neon at all.
+pub const NO_NEON: &str = "Not in this game yet: the GTA VI native table (NativeDB, 6829 natives for 1.0.2.1) has no native to turn a neon zone (front, sides, rear) on or to set a neon colour, and no trainer we may read has one. Dimmed until one is verified.";
+
+/// The old headlight tint row: `_SET_LIGHTS_COLOR_FOR_ENTITY` (NativeDB confidence "guide") sets the lights' colour,
+/// not neon. v0.4.2's log ends right after the fifth change (Black, Red, Orange, Yellow, Green) with the game gone.
+pub const NO_LIGHT_COLOUR: &str = "Dimmed: this row set the headlight colour (not neon) through _SET_LIGHTS_COLOR_FOR_ENTITY, a native the NativeDB only guesses (confidence \"guide\"), and the game crashed after its fifth use in v0.4.2. Not called until it is verified.";
+
+/// Why a Customize row is dimmed, if it is: no native in this game, or a native not yet verified.
+pub fn no_native_why(id: &str) -> Option<&'static str> {
+    match id {
+        "custom.neon_front" | "custom.neon_sides" | "custom.neon_rear" | "custom.neon_colour" => {
+            Some(NO_NEON)
+        }
+        "custom.light_colour" => Some(NO_LIGHT_COLOUR),
+        "custom.max_all" | "custom.wheels" | "custom.primary" | "custom.secondary"
+        | "custom.random" | "custom.stock" | "custom.tint" => Some(NO_NATIVE),
+        _ => None,
+    }
+}
+
+/// Whether `id` is a Customize row with no native (or none verified).
 pub fn no_native(id: &str) -> bool {
-    matches!(
-        id,
-        "custom.max_all"
-            | "custom.wheels"
-            | "custom.primary"
-            | "custom.secondary"
-            | "custom.random"
-            | "custom.stock"
-            | "custom.tint"
-    )
+    no_native_why(id).is_some()
 }
 
 pub fn feat(id: &str) -> Option<M> {
@@ -156,8 +168,6 @@ pub fn feat(id: &str) -> Option<M> {
         "more.juggernaut" => M::Juggernaut,
         "more.juggernaut_strength" => M::JuggernautStrength,
         "more.nitrous" => M::Nitrous,
-        "more.neon" => M::Neon,
-        "more.light_colour" => M::LightColour,
         "more.tp_fwd50" => M::Forward50,
         "more.tp_up" => M::Up10,
         "more.tp_down" => M::Down10,
@@ -289,8 +299,6 @@ pub fn natives(m: M) -> Vec<N> {
             N::SET_VEHICLE_FORWARD_SPEED,
         ]),
         M::Nitrous => v(&[N::VEHICLE_PART_ADD, N::NITRO_FILL]),
-        M::Neon => v(&[N::SUPPRESS_NEONS_ON_VEHICLE]),
-        M::LightColour => v(&[N::SET_LIGHTS_COLOR_FOR_ENTITY]),
         M::Forward50 | M::Up10 | M::Down10 => PLACE.to_vec(),
         M::GoOther => [
             PLACE.as_slice(),
@@ -387,8 +395,7 @@ fn slot(m: M) -> Option<usize> {
         M::NoTrains => 17,
         M::NoBoats => 18,
         M::PedsFlee => 19,
-        M::Neon => 20,
-        M::Nitrous => 21,
+        M::Nitrous => 20,
         _ => return None,
     })
 }
@@ -407,7 +414,6 @@ fn number_slot(m: M) -> Option<(usize, f32)> {
         M::Rain => (8, 0.0),
         M::Wind => (9, 0.0),
         M::Lights => (10, 0.0),
-        M::LightColour => (11, 0.0),
         _ => return None,
     })
 }
@@ -442,7 +448,7 @@ pub fn value(m: M) -> Value {
         return Value::Bool(ON[i].load(Ordering::Relaxed));
     }
     match m {
-        M::Gravity | M::Lights | M::LightColour => Value::Index(num(m) as usize),
+        M::Gravity | M::Lights => Value::Index(num(m) as usize),
         _ if number_slot(m).is_some() => Value::Number(f64::from(num(m))),
         _ => Value::None,
     }
@@ -853,16 +859,6 @@ impl Game {
                         nat::NITRO_PART
                     ))
                 }
-                M::LightColour => {
-                    let (_, v) = self.need_vehicle()?;
-                    let (name, r, g, b) =
-                        PALETTE[(num(M::LightColour) as usize).min(PALETTE.len() - 1)];
-                    self.call(
-                        N::SET_LIGHTS_COLOR_FOR_ENTITY,
-                        &[v[0], v[1], u64::from(r), u64::from(g), u64::from(b)],
-                    )?;
-                    Ok(format!("light colour {name}"))
-                }
                 M::Forward50 | M::Up10 | M::Down10 => {
                     let e = self.mover_h()?;
                     let by = match m {
@@ -1115,10 +1111,6 @@ impl Game {
                 M::VehInvisible if slow => {
                     let (_, v) = self.need_vehicle()?;
                     self.call(N::SET_ENTITY_VISIBLE, &[v[0], v[1], u64::from(!on)])?;
-                }
-                M::Neon if slow => {
-                    let (_, v) = self.need_vehicle()?;
-                    self.call(N::SUPPRESS_NEONS_ON_VEHICLE, &[v[0], v[1], u64::from(!on)])?;
                 }
                 M::Nitrous if slow && on => {
                     let (_, v) = self.need_vehicle()?;
@@ -1403,7 +1395,7 @@ impl Game {
 }
 
 /// Every held toggle (for [`Game::keep_more`]).
-const ALL_HELD: [M; 22] = [
+const ALL_HELD: [M; 21] = [
     M::Invisible,
     M::PoliceIgnore,
     M::EveryoneIgnore,
@@ -1424,7 +1416,6 @@ const ALL_HELD: [M; 22] = [
     M::NoTrains,
     M::NoBoats,
     M::PedsFlee,
-    M::Neon,
     M::Nitrous,
 ];
 
@@ -1447,7 +1438,11 @@ pub fn report(game: &Game) -> Vec<String> {
                     Some(why) => format!("{}: DIMMED: {why}", item.id),
                 });
             } else if no_native(item.id) {
-                out.push(format!("{}: DIMMED: {NO_NATIVE}", item.id));
+                out.push(format!(
+                    "{}: DIMMED: {}",
+                    item.id,
+                    no_native_why(item.id).unwrap_or(NO_NATIVE)
+                ));
             }
         }
     }
@@ -1457,6 +1452,24 @@ pub fn report(game: &Game) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neon_and_light_colour_rows_are_dimmed_and_call_nothing() {
+        for id in [
+            "custom.neon_front",
+            "custom.neon_sides",
+            "custom.neon_rear",
+            "custom.neon_colour",
+        ] {
+            assert!(feat(id).is_none(), "{id} must not route to a native");
+            assert_eq!(no_native_why(id), Some(NO_NEON));
+        }
+        assert!(feat("custom.light_colour").is_none());
+        assert_eq!(no_native_why("custom.light_colour"), Some(NO_LIGHT_COLOUR));
+        assert!(feat("more.neon").is_none() && feat("more.light_colour").is_none());
+        assert_eq!(no_native_why("custom.tint"), Some(NO_NATIVE));
+        assert!(!no_native("player.god"));
+    }
 
     #[test]
     fn every_v040_row_is_routed_and_every_held_toggle_has_its_own_slot() {

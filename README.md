@@ -83,7 +83,7 @@ the menu closed, are never hidden from the game, and can be changed or switched 
 | **F6** | F6 | Give the weapons set in `ghst-trainer.ini` (default: Duke 1922, Wortham W-14, Kozlov KZ-59, Fortune & Son Moreland 850, Wortham W-10) |
 | **Shift+F5** | F7 | Clear wanted level |
 | **Shift+F6** | F8 | Never wanted (on/off) |
-| **Shift+F10** | F9 | Invincible (on/off) |
+| **Shift+F10** | F9 | God mode (on/off; the key is still `invincible` in the ini) |
 | **F10** | F10 | Spawn companion (a ped 3 m ahead, facing you; copies a nearby ped or you, or `companion` in the ini) |
 | **F11** | F11 | Spawn prop (on the ground 2 m ahead; copies a nearby prop, or `prop` in the ini) |
 | **F12** | F12 | Inspect: what the trainer sees, into the log |
@@ -96,17 +96,25 @@ Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons
 
 | Page | Rows |
 |---|---|
-| Player | Heal, Invincible, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, off unless the ini allows it |
-| Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous, neon on/off, light colour; Max all, Wheels, colours, random/stock and tint are dimmed, see below); then land models (type to filter). Boats and Aircraft are their own tabs. |
+| Player | Heal, God mode, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, off unless the ini allows it |
+| Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous; Max all, Wheels, colours, random/stock, tint, Neon front/sides/rear, Neon colour and Light colour are dimmed, see below); then land models (type to filter). Boats and Aircraft are their own tabs. |
 | Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), v0.4.0's four cheat weapon sets (basic, gunslinger, heavy, stealth), then 57 weapons by group (type to filter) |
 | Teleport | Teleport to waypoint, save / load / forward 10 m; v0.4.0: forward 50 m, up / down 10 m, into the nearest vehicle, to / bring the other protagonist, two more save slots |
 | World | Morning / Noon / Evening / Night, Freeze time, Weather (15 types, plus Extra sunny, Foggy, Smog and Windy where the game's table has them; Natural, Freeze), Slow motion, Time of day, Inspect, Clear area (ambient traffic and people within 60 m), Skip mission, Skip checkpoint on fail, Skip cutscene, **Allow mission script patches** (the same switch as in Settings), Spawn companion (F10), Spawn prop (F11), What am I looking at (Shift+F12); v0.4.0: Sunrise, Traffic and People density, No NPCs, No random cops / trains / boats, People flee, Gravity, Rain, Wind, Clear screen effects, Stop camera shake, Next radio track, **Info** (position, speed, health, wanted level, updates per second in the footer) |
 | Settings | Menu size, Menu side (top right by default), Panel opacity (90% default, 80-100%), Motion, **Allow mission script patches** (off by default), Star badges (the legend), Hotkeys, About |
 
-**Star badges (v0.4.0).** A small star after a row's name, and on its tab: **green** = new in v0.4.0 and its natives
-are checked in the NativeDB; **orange** = new or fixed in v0.4.0 and still to be tried in the game (offset rows,
-money, mission patches, JUGGERNAUT, NOS, natives of low confidence, and the heal, wanted and spawn fixes). Nothing
-else about the look changed.
+**Stars.** A small star after a row's name, and on its tab (Settings > Stars shows the legend). Any can combine:
+
+| Star | Meaning |
+|---|---|
+| Green | New, and what it calls was checked (a native of the game's table, or a unit test). |
+| Orange | New or changed, and still to be tried in the game. |
+| Red | Broken: it failed or crashed in the game. |
+| Grey | Pending: waiting on something (a dimmed row waiting for a verified native, or a feature not built yet). |
+
+Every row, tab, option or label GHST adds or changes gets its stars in that release. v0.4.0's stars are still on its
+rows. v0.4.5 adds: God mode (orange), Set cash and the four neon rows (green; Set cash orange, the neon rows grey),
+Light colour (red and grey), Add money, Amount and Stars (orange). Nothing else about the look changed.
 
 Every row is done by the game's own code, on the game's own thread, in one of three ways:
 
@@ -213,7 +221,12 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   purchase. The log shows the amount before, right after and 5 s later.
 - Customize: this game's native table has no vehicle colour, mod, tint or wheel natives, so Max all, Wheels,
   Primary/Secondary colour, Random custom, Stock and Window tint are **dimmed** ("Not in this game"). Nitrous
-  (gta6master's part hash and fill native), Neon on/off and Light colour are natives of lower confidence; test them.
+  (gta6master's part hash and fill native) is a native of lower confidence; test it.
+  **Neon front, Neon sides, Neon rear and Neon colour** (v0.4.5) are dimmed too: the table has no native that turns a
+  neon zone on or sets its colour (only `SUPPRESS_NEONS_ON_VEHICLE`, which hides neons), and no trainer we may read
+  has one. v0.4.2's single Neon row called that native, which cannot turn a neon on. Its "Light colour" row set the
+  **headlight** colour through `_SET_LIGHTS_COLOR_FOR_ENTITY` (the NativeDB only guesses it), and the game crashed
+  after its fifth use (log, 1692.9 s), so it is dimmed and calls nothing until a native is verified.
 - JUGGERNAUT makes your vehicle invincible and throws vehicles within about 8 m away from it (four probes around
   it, mission vehicles left alone, each car at most once every 15 updates), and gives your speed back if a hit
   slowed you. People are not thrown (there is no ped list without the game's pools). Turning it off makes the
