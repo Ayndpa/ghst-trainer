@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.4.3
+
+From acedeeno's v0.4.2 log: the first money batch arrived, later ones never did, and the balance read stayed at
+$20,000. The game caps carried cash at $20,000.
+
+- **Money stops at the game's $20,000 cash limit.**
+  - A request now adds only what fits under the limit: with $15,000 carried, $10M adds $5,000.
+  - At the limit, it is refused at once with "the player already carries $X, the game's $20000 cash limit"
+    instead of a batch that never arrives and 10 s of "Money is still being added".
+  - It stops as soon as the balance reaches the limit, and waits 5 s (was 10 s) for a batch that does not show.
+  - The limit is not raised. acedeeno asked for $2,000,000. No source GHST may use (gta6master, KillianG's SDK and
+    menu, fro-trainer, VIper, Z-ROX, the native DB) says where 1.0.2.1 keeps or checks the limit, and GHST does
+    not patch the game's memory on a guess.
+- **Start-up log:** when the host is `victory.exe`, the first line no longer says VIctory: Darner can run under
+  that name. The `init:` line that finds the image names the loader from the image's name (`darner-image-*` or
+  `victory-image-*`).
+
 ## v0.4.2
 
 Based on acedeeno's v0.4.1 log under Darner: the game was found and hooked and the rows were on, but money was

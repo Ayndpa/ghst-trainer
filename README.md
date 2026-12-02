@@ -23,7 +23,8 @@ Repository: <https://github.com/yrndeen/ghst-trainer> (formerly `yrndeen/leonida
 
 **Money** is off unless you add `money = yes` under `[risky]` in `ghst-trainer.ini` (beside the DLL). The
 example ini, `ghst-trainer.example.ini`, ships in the release zip: copy it as `ghst-trainer.ini` and change that line.
-Read "Known risks" first.
+Read "Known risks" first. The game lets the player carry at most **$20,000** in cash; GHST adds up to that
+limit and says so when you are already at it. It cannot raise the limit (see "Known risks").
 
 ### Using GHST with Darner
 
@@ -180,7 +181,11 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
 
 - **Money (ONLINE/RISKY)** is off unless `money = yes` is under `[risky]` in `ghst-trainer.ini`. It calls three
   functions of the 1.0.2.1 executable at fixed offsets (gta6master's way: the inventory's own reward), adds at most
-  $100,000 per batch, reads the balance back after each, and stops if it does not move within 10 s. The row is also
+  $100,000 per batch, reads the balance back after each, and stops if it does not move within 5 s. The game caps
+  carried cash at $20,000: GHST only adds what fits (asking for $10M with $15,000 carried adds $5,000), refuses at
+  once when you are at the limit, and stops as soon as the balance reaches it. Raising the limit (for example to
+  $2,000,000) is not in GHST: no source it may use says where the game keeps the limit on 1.0.2.1, and GHST does
+  not patch memory on a guess. The row is also
   dimmed unless all of these hold:
   - the executable's timestamp is 1.0.2.1's;
   - each address is a function's start. That means it is in code and either an entry of the unwind table starts
