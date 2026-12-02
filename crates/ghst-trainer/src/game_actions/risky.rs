@@ -4,8 +4,11 @@
 //! Off by default: the row is dimmed unless `money = yes` is under `[risky]` in `ghst-trainer.ini`. It calls the
 //! executable's functions at fixed offsets, which are right for 1.0.2.1 only, so it is also dimmed unless:
 //! - the executable's timestamp is 1.0.2.1's (`0x6AF783D4`);
-//! - each of the three functions starts an entry of the executable's unwind table (`.pdata`), which stands in for
-//!   a check of their first bytes (GHST has no copy of them to compare);
+//! - each of the three addresses is a function start ([`place`]): in an executable section, and either the start
+//!   of an entry of the executable's unwind table (`.pdata`), or a leaf function's start: inside no entry (x64
+//!   functions that use no stack need no unwind entry, so they have none), 16-byte aligned, right after padding
+//!   or the end of an entry, and not padding itself. An address inside another function fails. GHST has no copy
+//!   of their bytes to compare, so the log shows the first 16 bytes at each address and its neighbouring entries;
 //! - the request's table pointer lies in a data section and the "invalid transaction" value in a readable one;
 //! - GET_PLAYER_PED is in the native table.
 //!
@@ -102,60 +105,190 @@ pub fn batches(total: i64) -> Vec<i64> {
     out
 }
 
-/// Whether the offsets fit this executable (see the module's list).
+/// What one address looked like against the unwind table and the sections ([`place`]).
+#[derive(Debug, Default)]
+pub struct Place {
+    /// An entry begins exactly here.
+    pub starts: bool,
+    /// The entry whose function holds the address past its start.
+    pub inside: Option<(u32, u32)>,
+    /// The nearest entries that begin below and above it.
+    pub below: Option<(u32, u32)>,
+    pub above: Option<(u32, u32)>,
+    /// The section that holds it, and whether that section is executable.
+    pub section: Option<(String, bool)>,
+    /// The byte before the address and the 16 from it on, if they read.
+    pub bytes: Option<Vec<u8>>,
+}
+
+/// Bytes that pad between functions, which no function starts with.
+const PADDING: [u8; 3] = [0xCC, 0x90, 0x00];
+
+/// Looks at `rva` in `functions` (sorted by begin, [`functions_of`]) and `sections`; `read(rva, len)` reads the
+/// mapped image.
+pub fn place(
+    rva: u32,
+    functions: &[(u32, u32)],
+    sections: &[SectionInfo],
+    read: &dyn Fn(u32, usize) -> Option<Vec<u8>>,
+) -> Place {
+    let at = functions.partition_point(|f| f.0 < rva);
+    let starts = functions.get(at).is_some_and(|f| f.0 == rva);
+    let below = at.checked_sub(1).map(|i| functions[i]);
+    Place {
+        starts,
+        inside: below.filter(|f| rva < f.1),
+        below,
+        above: functions[at..].iter().find(|f| f.0 > rva).copied(),
+        section: sections
+            .iter()
+            .find(|s| (s.rva..s.rva.saturating_add(s.virtual_size)).contains(&rva))
+            .map(|s| (s.name.clone(), s.characteristics & SCN_MEM_EXECUTE != 0)),
+        bytes: rva.checked_sub(1).and_then(|from| read(from, 17)),
+    }
+}
+
+impl Place {
+    /// Whether this is a function's start, and how that was told.
+    pub fn verdict(&self, rva: u32) -> Result<&'static str, String> {
+        match &self.section {
+            Some((_, true)) => {}
+            Some((name, false)) => return Err(format!("it is in {name}, which is not code")),
+            None => return Err("it is in no section of the image".into()),
+        }
+        if self.starts {
+            return Ok("an unwind entry starts there");
+        }
+        if let Some((begin, end)) = self.inside {
+            return Err(format!(
+                "it is inside the function at +{begin:#x}..+{end:#x}, not at its start"
+            ));
+        }
+        if !rva.is_multiple_of(16) {
+            return Err("no unwind entry starts there and it is not 16-byte aligned".into());
+        }
+        let Some([before, first, ..]) = self.bytes.as_deref() else {
+            return Err("its bytes do not read".into());
+        };
+        if PADDING.contains(first) || *first == 0xC3 {
+            return Err(format!(
+                "no unwind entry starts there and it begins with {first:02X}, padding or a bare ret"
+            ));
+        }
+        let after_entry = self.below.is_some_and(|f| f.1 == rva);
+        if !after_entry && !PADDING.contains(before) && *before != 0xC3 {
+            return Err(format!(
+                "no unwind entry starts there and the byte before it ({before:02X}) is neither padding, a ret nor the end of an entry"
+            ));
+        }
+        Ok(
+            "a leaf function (inside no unwind entry, 16-byte aligned, after padding or an entry's end)",
+        )
+    }
+
+    /// The log's account of it.
+    pub fn describe(&self) -> String {
+        let entry = |f: Option<(u32, u32)>| {
+            f.map_or("none".to_owned(), |(b, e)| format!("+{b:#x}..+{e:#x}"))
+        };
+        let bytes =
+            self.bytes
+                .as_deref()
+                .filter(|b| !b.is_empty())
+                .map_or("unreadable".to_owned(), |b| {
+                    let hex = |b: &[u8]| {
+                        b.iter()
+                            .map(|x| format!("{x:02X}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    };
+                    format!("[{}] {}", hex(&b[..1]), hex(&b[1..]))
+                });
+        format!(
+            "section {}; unwind entry starting here {}; inside {}; nearest below {}; nearest above {}; bytes (before) from it {bytes}",
+            self.section
+                .as_ref()
+                .map_or("none".to_owned(), |(n, x)| format!(
+                    "{n} ({})",
+                    if *x { "code" } else { "not code" }
+                )),
+            self.starts,
+            entry(self.inside),
+            entry(self.below),
+            entry(self.above),
+        )
+    }
+}
+
+/// Whether the offsets fit this executable (see the module's list), and a log line for each address.
 pub fn gate(
     timestamp: u32,
     functions: &[(u32, u32)],
     sections: &[SectionInfo],
-) -> Result<(), String> {
+    read: &dyn Fn(u32, usize) -> Option<Vec<u8>>,
+) -> (Result<(), String>, Vec<String>) {
     if timestamp != BUILD {
-        return Err(format!(
-            "this executable's timestamp is {timestamp:#010x}, not 1.0.2.1's {BUILD:#010x}: the offsets are for 1.0.2.1 only"
-        ));
+        return (
+            Err(format!(
+                "this executable's timestamp is {timestamp:#010x}, not 1.0.2.1's {BUILD:#010x}: the offsets are for 1.0.2.1 only"
+            )),
+            Vec::new(),
+        );
     }
+    let mut lines = Vec::new();
+    let mut first_err = None;
     for (name, rva) in [
         ("inventory", INVENTORY),
         ("balance", BALANCE),
         ("grant", GRANT),
     ] {
-        if functions.binary_search_by_key(&rva, |f| f.0).is_err() {
-            return Err(format!(
-                "the {name} function at +{rva:#x} does not start a function of this executable"
+        let p = place(rva, functions, sections, read);
+        let verdict = p.verdict(rva);
+        lines.push(format!(
+            "the {name} function at +{rva:#x}: {}; {}",
+            match &verdict {
+                Ok(how) => format!("a function's start ({how})"),
+                Err(why) => format!("REFUSED: {why}"),
+            },
+            p.describe()
+        ));
+        if let (Err(why), None) = (verdict, &first_err) {
+            first_err = Some(format!(
+                "the {name} function at +{rva:#x} is not a function's start: {why}"
             ));
         }
+    }
+    if let Some(why) = first_err {
+        return (Err(why), lines);
     }
     let section = |rva: u32| {
         sections
             .iter()
             .find(|s| (s.rva..s.rva.saturating_add(s.virtual_size)).contains(&rva))
     };
-    match section(REQUEST_VTABLE) {
-        Some(s) if s.characteristics & SCN_MEM_EXECUTE == 0 => {}
-        _ => {
-            return Err(format!(
-                "the request's table at +{REQUEST_VTABLE:#x} is not in a data section"
-            ));
-        }
-    }
-    match section(INVALID_TRANSACTION) {
-        Some(s) if s.characteristics & SCN_MEM_READ != 0 => Ok(()),
+    let tables = match section(REQUEST_VTABLE) {
+        Some(s) if s.characteristics & SCN_MEM_EXECUTE == 0 => match section(INVALID_TRANSACTION) {
+            Some(s) if s.characteristics & SCN_MEM_READ != 0 => Ok(()),
+            _ => Err(format!(
+                "the transaction value at +{INVALID_TRANSACTION:#x} is not in a readable section"
+            )),
+        },
         _ => Err(format!(
-            "the transaction value at +{INVALID_TRANSACTION:#x} is not in a readable section"
+            "the request's table at +{REQUEST_VTABLE:#x} is not in a data section"
         )),
-    }
+    };
+    (tables, lines)
 }
 
-/// Checks the executable once, at start ([`super::look`]).
+/// Checks the executable once, at start ([`super::look`]), and logs what each check saw.
 ///
 /// # Safety
 /// `base` is the mapped image `info` was read from.
 pub unsafe fn check(base: usize, info: &ImageInfo) {
-    let functions = info
-        .sections
-        .iter()
-        .find(|s| {
-            s.name == ".pdata" && s.rva as u64 + s.virtual_size as u64 <= info.size_of_image as u64
-        })
+    let pdata = info.sections.iter().find(|s| {
+        s.name == ".pdata" && s.rva as u64 + s.virtual_size as u64 <= info.size_of_image as u64
+    });
+    let functions = pdata
         // SAFETY: a section of the mapped image (the caller's contract), inside its size.
         .map(|s| {
             functions_of(unsafe {
@@ -166,7 +299,22 @@ pub unsafe fn check(base: usize, info: &ImageInfo) {
             })
         })
         .unwrap_or_default();
-    let _ = GATE.set(gate(info.timestamp, &functions, &info.sections));
+    log(&match pdata {
+        Some(s) => format!(
+            "money gate: .pdata at +{:#x}, {:#x} bytes: {} entries, {} of them functions (sorted by start)",
+            s.rva,
+            s.virtual_size,
+            s.virtual_size / 12,
+            functions.len()
+        ),
+        None => "money gate: no .pdata section in this image's headers".into(),
+    });
+    let read = |rva: u32, len: usize| crate::mem::read_vec(base + rva as usize, len);
+    let (verdict, lines) = gate(info.timestamp, &functions, &info.sections, &read);
+    for line in lines {
+        log(&format!("money gate: {line}"));
+    }
+    let _ = GATE.set(verdict);
 }
 
 pub fn ours(id: &str) -> bool {
@@ -438,16 +586,8 @@ mod tests {
         assert!(batches(0).is_empty());
     }
 
-    #[test]
-    fn the_gate_wants_the_build_the_functions_and_the_sections() {
-        let functions = vec![
-            (BALANCE, BALANCE + 0x40),
-            (GRANT, GRANT + 0x80),
-            (INVENTORY, INVENTORY + 0x20),
-        ];
-        let mut functions = functions;
-        functions.sort_unstable();
-        let sections = vec![
+    fn sections() -> Vec<SectionInfo> {
+        vec![
             section(".text", 0x1000, 0x0600_0000, SCN_MEM_EXECUTE | SCN_MEM_READ),
             section(".rdata", 0x0660_0000, 0x0100_0000, SCN_MEM_READ),
             section(
@@ -456,17 +596,45 @@ mod tests {
                 0x0100_0000,
                 SCN_MEM_READ | 0x8000_0000,
             ),
-        ];
-        assert_eq!(gate(BUILD, &functions, &sections), Ok(()));
+        ]
+    }
+
+    /// An image whose bytes are `before` right before each address and `first` at it.
+    fn image(before: u8, first: u8) -> impl Fn(u32, usize) -> Option<Vec<u8>> {
+        move |_, len| {
+            let mut b = vec![0x48; len];
+            b[0] = before;
+            b[1] = first;
+            Some(b)
+        }
+    }
+
+    fn sorted(mut f: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+        f.sort_unstable();
+        f
+    }
+
+    #[test]
+    fn the_gate_wants_the_build_the_functions_and_the_sections() {
+        let functions = sorted(vec![
+            (BALANCE, BALANCE + 0x40),
+            (GRANT, GRANT + 0x80),
+            (INVENTORY, INVENTORY + 0x20),
+        ]);
+        let read = image(0x11, 0x22);
+        let (ok, lines) = gate(BUILD, &functions, &sections(), &read);
+        assert_eq!(ok, Ok(()));
+        assert_eq!(lines.len(), 3);
         assert!(
-            gate(BUILD + 1, &functions, &sections)
-                .unwrap_err()
-                .contains("1.0.2.1")
+            lines[0].contains("an unwind entry starts there"),
+            "{}",
+            lines[0]
         );
         assert!(
-            gate(BUILD, &functions[1..], &sections)
+            gate(BUILD + 1, &functions, &sections(), &read)
+                .0
                 .unwrap_err()
-                .contains("function")
+                .contains("1.0.2.1")
         );
         let code_only = vec![section(
             ".text",
@@ -475,10 +643,75 @@ mod tests {
             SCN_MEM_EXECUTE | SCN_MEM_READ,
         )];
         assert!(
-            gate(BUILD, &functions, &code_only)
+            gate(BUILD, &functions, &code_only, &read)
+                .0
                 .unwrap_err()
                 .contains("data section")
         );
+    }
+
+    #[test]
+    fn a_leaf_function_with_no_unwind_entry_after_padding_is_a_start() {
+        // v0.4.1's log under Darner: no entry starts at +0x2ede700. A getter that uses no stack has none.
+        let functions = sorted(vec![
+            (INVENTORY - 0x40, INVENTORY - 0x13),
+            (INVENTORY + 0x10, INVENTORY + 0x80),
+            (BALANCE, BALANCE + 0x40),
+            (GRANT, GRANT + 0x80),
+        ]);
+        let (ok, lines) = gate(BUILD, &functions, &sections(), &image(0xCC, 0x48));
+        assert_eq!(ok, Ok(()), "{lines:?}");
+        assert!(lines[0].contains("a leaf function"), "{}", lines[0]);
+        assert!(lines[0].contains("[CC] 48"), "{}", lines[0]);
+        assert!(
+            lines[0].contains(&format!("nearest below +{:#x}", INVENTORY - 0x40)),
+            "{}",
+            lines[0]
+        );
+        // Right after an entry's end, whatever its last byte.
+        let touching = sorted(vec![
+            (INVENTORY - 0x40, INVENTORY),
+            (BALANCE, BALANCE + 0x40),
+            (GRANT, GRANT + 0x80),
+        ]);
+        assert_eq!(
+            gate(BUILD, &touching, &sections(), &image(0xE9, 0x48)).0,
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn an_address_inside_a_function_or_on_padding_is_refused() {
+        let starts = [(BALANCE, BALANCE + 0x40), (GRANT, GRANT + 0x80)];
+        let with = |extra: (u32, u32)| sorted([starts.as_slice(), &[extra]].concat());
+        let refused = |functions: &[(u32, u32)], read: &dyn Fn(u32, usize) -> Option<Vec<u8>>| {
+            gate(BUILD, functions, &sections(), read).0.unwrap_err()
+        };
+        let inside = with((INVENTORY - 0x10, INVENTORY + 0x30));
+        assert!(refused(&inside, &image(0xCC, 0x48)).contains("inside the function"));
+        let alone = with((0x1000, 0x1010));
+        assert!(refused(&alone, &image(0xCC, 0xCC)).contains("padding"));
+        assert!(refused(&alone, &image(0xCC, 0xC3)).contains("bare ret"));
+        assert!(refused(&alone, &image(0x8B, 0x48)).contains("byte before it (8B)"));
+        assert!(refused(&alone, &|_, _| None).contains("do not read"));
+        let not_code = vec![section(".rdata", 0x1000, 0x0F00_0000, SCN_MEM_READ)];
+        assert!(
+            gate(BUILD, &alone, &not_code, &image(0xCC, 0x48))
+                .0
+                .unwrap_err()
+                .contains("not code")
+        );
+    }
+
+    #[test]
+    fn a_misaligned_address_with_no_entry_is_refused() {
+        let p = place(
+            0x1008,
+            &[(0x1000 - 0x40, 0x1000 - 0x20)],
+            &sections(),
+            &image(0xCC, 0x48),
+        );
+        assert!(p.verdict(0x1008).unwrap_err().contains("16-byte"));
     }
 
     #[test]

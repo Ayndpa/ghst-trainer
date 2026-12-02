@@ -145,9 +145,6 @@ static QUEUE: Mutex<VecDeque<Request>> = Mutex::new(VecDeque::new());
 /// Times the hook ran (the title's update steps), and times our deferred work ran: inside the hook's own call,
 /// and later, at the queue's point of rest.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
-/// Whether the last look found a player, and whether the log has said anything about it yet ([`player_logged`]).
-static PLAYER_SEEN: AtomicBool = AtomicBool::new(false);
-static NO_PLAYER_SAID: AtomicBool = AtomicBool::new(false);
 static RAN_AT_ONCE: AtomicU64 = AtomicU64::new(0);
 static RAN_LATER: AtomicU64 = AtomicU64::new(0);
 static IN_HOOK: AtomicBool = AtomicBool::new(false);
@@ -565,7 +562,7 @@ impl Game {
         if FRAMES.load(Ordering::Relaxed) == 0 {
             return Err("Not yet (step 4 of 4, the game's update): hooked and scanned, but the game has not run its update through the hook yet (still loading?).".into());
         }
-        if needs_player && !player_logged(self.ped().is_some()) {
+        if needs_player && self.ped().is_none() {
             return Err("Not yet (in the world): the game runs through the hook, but it has no player yet (loading screen, menu or cutscene?).".into());
         }
         Ok(())
@@ -1171,6 +1168,12 @@ pub(crate) extern "win64" fn frame_hook() {
     }
     let Some(game) = GAME.get() else { return };
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+    if frame == 1 {
+        log(&format!(
+            "init: the game's update went through the hook for the first time, {:.1} s after GHST loaded",
+            since_attach() as f64 / 1000.0
+        ));
+    }
     if BROKEN.load(Ordering::Relaxed) || !work_waits(frame) {
         return;
     }
@@ -1263,24 +1266,6 @@ pub fn teleports_ready() -> Result<(), String> {
         );
     }
     game.ready(&[], true)
-}
-
-/// Whether there is a player, logging the first time there is none and when one turns up after that (so a log
-/// tells "hooked, but no player yet" apart from the earlier steps).
-fn player_logged(there: bool) -> bool {
-    if there != PLAYER_SEEN.swap(there, Ordering::Relaxed)
-        || !NO_PLAYER_SAID.swap(true, Ordering::Relaxed)
-    {
-        log(&if there {
-            "init: a player is in the world now; the game rows that need one work".to_owned()
-        } else {
-            format!(
-                "init: hooked and scanned, the game's update ran {} times through the hook, but the player's ped is not set yet (rows that need a player wait)",
-                FRAMES.load(Ordering::Relaxed)
-            )
-        });
-    }
-    there
 }
 
 /// The game actions when they run: the title's code found and its update hooked.
@@ -1899,55 +1884,99 @@ unsafe fn scan(base: usize, info: &ImageInfo) {
 /// trainer, or the notification missed it), runs a failed scan again, logs while it waits, and stops once ready or off.
 #[cfg(windows)]
 pub fn watchdog() {
-    let spawned = std::thread::Builder::new().name("ghst-trainer-init".into()).spawn(|| {
-        let mut said = 0u64;
-        loop {
-            let now = since_attach();
-            let next = init().next(now);
-            match next {
-                Next::Stop => break,
-                Next::LookForImage => {
-                    init().looked(now);
-                    let modules = crate::hook::loaded_modules();
-                    init().saw_modules(modules.len());
-                    for (base, name) in modules {
-                        if crate::hook::is_title_image(&name) {
-                            // SAFETY: a module the loader has mapped; Darner and VIctory never unload their images.
-                            unsafe { offer_image(base, &name, false) };
+    let spawned = std::thread::Builder::new()
+        .name("ghst-trainer-init".into())
+        .spawn(|| {
+            let mut said = 0u64;
+            loop {
+                let now = since_attach();
+                let next = init().next(now);
+                match next {
+                    Next::Stop => break,
+                    Next::LookForImage => {
+                        init().looked(now);
+                        let modules = crate::hook::loaded_modules();
+                        init().saw_modules(modules.len());
+                        for (base, name) in modules {
+                            if crate::hook::is_title_image(&name) {
+                                // SAFETY: a module the loader has mapped; Darner and VIctory never unload their images.
+                                unsafe { offer_image(base, &name, false) };
+                            }
                         }
                     }
+                    Next::Scan => {
+                        if let Some((base, info)) = IMAGE.get() {
+                            // SAFETY: the game's image, mapped for the life of the process.
+                            unsafe { scan(*base, info) };
+                        }
+                    }
+                    Next::Nothing => {}
                 }
-                Next::Scan => {
-                    if let Some((base, info)) = IMAGE.get() {
-                        // SAFETY: the game's image, mapped for the life of the process.
-                        unsafe { scan(*base, info) };
+                if now / 30_000 > said {
+                    said = now / 30_000;
+                    let why = init().reason(now);
+                    if let Some(why) = why {
+                        log(&format!(
+                            "init: still not ready after {} s: {why}",
+                            now / 1000
+                        ));
                     }
                 }
-                Next::Nothing => {}
+                std::thread::sleep(Duration::from_millis(500));
             }
-            if now / 30_000 > said {
-                said = now / 30_000;
-                let why = init().reason(now);
-                if let Some(why) = why {
-                    log(&format!("init: still not ready after {} s: {why}", now / 1000));
-                }
+            let state = init().stage.clone();
+            log(&format!(
+                "init: watchdog done after {} ms: {state:?}",
+                since_attach()
+            ));
+            if state == Stage::Ready {
+                watch_the_world();
             }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-        let state = init().stage.clone();
-        log(&format!("init: watchdog done after {} ms: {state:?}", since_attach()));
-        if state == Stage::Ready {
-            std::thread::sleep(Duration::from_secs(15));
-            match FRAMES.load(Ordering::Relaxed) {
-                0 => log("init: the hook is in, but the game has not called its cheat update in 15 s (still loading?)"),
-                n => log(&format!("init: the game's update went through the hook {n} times")),
-            }
-        }
-    });
+        });
     if spawned.is_err() {
         log(
             "init: the watchdog thread could not be started (only the DLL-load notification is left)",
         );
+    }
+}
+
+/// How often, and how many times at most, [`watch_the_world`] says the game is still not running with a player.
+const STILL_WAITING_EVERY_S: u64 = 30;
+const STILL_WAITING_LINES: u32 = 10;
+
+/// After the scan: logs once a player exists (the first update through the hook is logged by [`frame_hook`]), and
+/// every [`STILL_WAITING_EVERY_S`] s, [`STILL_WAITING_LINES`] times at most, the update count while there are no
+/// updates or no player yet.
+#[cfg(windows)]
+fn watch_the_world() {
+    let Some(game) = GAME.get() else { return };
+    let (started, mut lines) = (since_attach(), 0);
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let frames = FRAMES.load(Ordering::Relaxed);
+        if frames > 0 && game.ped().is_some() {
+            log(&format!(
+                "init: a player is in the world, {:.1} s after GHST loaded ({frames} updates through the hook so far)",
+                since_attach() as f64 / 1000.0
+            ));
+            return;
+        }
+        let waited = (since_attach() - started) / 1000;
+        if waited >= STILL_WAITING_EVERY_S * u64::from(lines + 1) {
+            lines += 1;
+            log(&format!(
+                "init: still waiting after {} s: {frames} updates through the hook, {} ({lines} of at most {STILL_WAITING_LINES} such lines)",
+                since_attach() / 1000,
+                if frames == 0 {
+                    "the game has not run its update through the hook yet (still loading?)"
+                } else {
+                    "but no player yet (loading screen, menu or cutscene?)"
+                }
+            ));
+            if lines == STILL_WAITING_LINES {
+                return;
+            }
+        }
     }
 }
 
@@ -1965,6 +1994,13 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
         places::SITES
     ));
     for line in &sites.missing {
+        if line.starts_with(places::HOOK_PLACE) && CHEATS_UPDATE.load(Ordering::Acquire) != 0 {
+            log(&format!(
+                "game actions: not found again, as expected: {} (GHST's hook rewrote its call before this scan; the hook's two sites came from the first look)",
+                places::HOOK_PLACE
+            ));
+            continue;
+        }
         log(&format!("game actions: not found: {line}"));
     }
     let Some(defer) = sites.get(Site::Defer) else {

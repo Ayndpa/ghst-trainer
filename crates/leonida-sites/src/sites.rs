@@ -100,6 +100,10 @@ enum Take {
     Number(usize),
 }
 
+/// The place of the hooked call ([`Site::HookCall`]). Once the hook has rewritten that call, a later scan no longer
+/// finds it (and says so with this name).
+pub const HOOK_PLACE: &str = "the update step that reads the cheat buttons";
+
 /// A place in the title's code and what is read there.
 struct Place {
     what: &'static str,
@@ -111,7 +115,7 @@ struct Place {
 /// and to hold what is taken.
 const PLACES: &[Place] = &[
     Place {
-        what: "the update step that reads the cheat buttons",
+        what: HOOK_PLACE,
         // sub rsp, 28h; call +7 (the function right after); mov al, 1; add rsp, 28h; ret;
         // push rsi; push rdi; push rbx; sub rsp, 30h; mov esi, [...
         pattern: "48 83 EC 28 E8 07 00 00 00 B0 01 48 83 C4 28 C3 56 57 53 48 83 EC 30 8B 35",
