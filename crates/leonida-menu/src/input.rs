@@ -62,7 +62,8 @@ pub const PAD_B: u16 = 0x2000;
 pub const PAD_Y: u16 = 0x8000;
 
 /// The pad buttons the menu reads while open (and keeps from the title).
-pub const PAD_MENU: u16 = PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_LB | PAD_RB | PAD_A | PAD_B | PAD_Y;
+pub const PAD_MENU: u16 =
+    PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_LB | PAD_RB | PAD_A | PAD_B | PAD_Y;
 
 /// Held this long, a key starts repeating, then at this rate, and faster
 /// still once held a while.
@@ -105,11 +106,17 @@ impl Held {
     /// The inputs of the keys in `down` (virtual keys held).
     pub fn of_keys(down: impl IntoIterator<Item = u8>) -> Held {
         let keys: Vec<u8> = down.into_iter().collect();
-        let shift = keys.iter().any(|&k| matches!(k, VK_SHIFT | VK_LSHIFT | VK_RSHIFT));
+        let shift = keys
+            .iter()
+            .any(|&k| matches!(k, VK_SHIFT | VK_LSHIFT | VK_RSHIFT));
         let mut held = Held::default();
         for vk in keys {
             if vk == VK_TAB {
-                held = held.with(if shift { Input::TabPrev } else { Input::TabNext });
+                held = held.with(if shift {
+                    Input::TabPrev
+                } else {
+                    Input::TabNext
+                });
                 continue;
             }
             if let Some(&(_, input)) = KEYS.iter().find(|(k, _)| *k == vk) {
@@ -263,7 +270,11 @@ impl Withheld {
             .filter(|(_, (vk, _))| down(*vk))
             .fold(0u16, |m, (i, _)| m | 1 << i);
         self.mask = if open {
-            if KEYS.len() >= 16 { u16::MAX } else { (1u16 << KEYS.len()) - 1 }
+            if KEYS.len() >= 16 {
+                u16::MAX
+            } else {
+                (1u16 << KEYS.len()) - 1
+            }
         } else {
             self.mask & held
         };
@@ -354,7 +365,10 @@ mod tests {
         assert!(Held::of_keys([VK_NUMPAD7]).has(Input::TabPrev));
         assert!(Held::of_pad(PAD_LB).has(Input::TabPrev));
         assert!(Held::of_pad(PAD_Y).has(Input::LetterJump));
-        assert!(!Held::of_pad(PAD_RB).has(Input::TabNext), "RB fires on release");
+        assert!(
+            !Held::of_pad(PAD_RB).has(Input::TabNext),
+            "RB fires on release"
+        );
     }
 
     #[test]

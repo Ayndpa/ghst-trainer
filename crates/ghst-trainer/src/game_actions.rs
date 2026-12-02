@@ -79,7 +79,11 @@ pub enum Request {
     /// The player's wanted level; 0 clears it.
     Wanted(i32),
     /// The time of day.
-    Time { hour: i32, minute: i32, second: i32 },
+    Time {
+        hour: i32,
+        minute: i32,
+        second: i32,
+    },
     /// The hour, the minute kept.
     Hour(i32),
     /// So many hours on (or back).
@@ -97,7 +101,9 @@ pub enum Request {
     /// The player's ped invincible or not: SET_ENTITY_INVINCIBLE on PLAYER_PED_ID's reference ([`natives`]).
     God(bool),
     /// The player's ped set at a place by the title's own teleport: SET_ENTITY_COORDS on PLAYER_PED_ID's reference.
-    Teleport { to: [f32; 3] },
+    Teleport {
+        to: [f32; 3],
+    },
     /// What the trainer sees of the title, into the log.
     Info,
     /// One of VIper's rows ([`viper`]), on or off for a toggle.
@@ -212,9 +218,17 @@ fn murmur3_x64_128_low(data: &[u8]) -> u64 {
         let k1 = u64::from_le_bytes(block[..8].try_into().unwrap());
         let k2 = u64::from_le_bytes(block[8..].try_into().unwrap());
         h1 ^= mix1(k1);
-        h1 = h1.rotate_left(27).wrapping_add(h2).wrapping_mul(5).wrapping_add(0x52dc_e729);
+        h1 = h1
+            .rotate_left(27)
+            .wrapping_add(h2)
+            .wrapping_mul(5)
+            .wrapping_add(0x52dc_e729);
         h2 ^= mix2(k2);
-        h2 = h2.rotate_left(31).wrapping_add(h1).wrapping_mul(5).wrapping_add(0x3849_5ab5);
+        h2 = h2
+            .rotate_left(31)
+            .wrapping_add(h1)
+            .wrapping_mul(5)
+            .wrapping_add(0x3849_5ab5);
     }
     let word = |bytes: &[u8]| bytes.iter().rev().fold(0u64, |v, &b| v << 8 | u64::from(b));
     if tail.len() > 8 {
@@ -277,7 +291,12 @@ unsafe fn call_native(entry: usize, args: &[u64]) -> [u64; 4] {
     let n = args.len().min(NATIVE_SLOTS);
     slots.0[..n].copy_from_slice(&args[..n]);
     let mut ret = Slots([0; NATIVE_SLOTS]);
-    let mut context = CallContext { args: slots.0.as_mut_ptr(), ret: ret.0.as_mut_ptr(), count: n as i32, rest: [0; 23] };
+    let mut context = CallContext {
+        args: slots.0.as_mut_ptr(),
+        ret: ret.0.as_mut_ptr(),
+        count: n as i32,
+        rest: [0; 23],
+    };
     // SAFETY: the caller's contract: a handler, which takes one call context.
     let handler: unsafe extern "win64" fn(*mut CallContext) = unsafe { std::mem::transmute(entry) };
     // SAFETY: as above; the context and its slots live through the call.
@@ -317,12 +336,20 @@ fn parse_command(text: &str) -> Result<Command, String> {
     let name = words.next().ok_or("an empty command")?;
     let rest: Vec<&str> = words.collect();
     let int = |i: usize| -> Result<i32, String> {
-        let word = rest.get(i).ok_or_else(|| format!("{name}: a number is missing"))?;
-        word.parse::<i32>().map_err(|_| format!("{name}: {word} is not a number"))
+        let word = rest
+            .get(i)
+            .ok_or_else(|| format!("{name}: a number is missing"))?;
+        word.parse::<i32>()
+            .map_err(|_| format!("{name}: {word} is not a number"))
     };
     let float = |i: usize| -> Result<f32, String> {
-        let word = rest.get(i).ok_or_else(|| format!("{name}: a number is missing"))?;
-        word.parse::<f32>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{name}: {word} is not a number"))
+        let word = rest
+            .get(i)
+            .ok_or_else(|| format!("{name}: a number is missing"))?;
+        word.parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("{name}: {word} is not a number"))
     };
     Ok(Command::Do(match name {
         "info" => Request::Info,
@@ -347,12 +374,15 @@ fn parse_command(text: &str) -> Result<Command, String> {
         "spawn" => {
             let word = rest.first().ok_or("spawn: a model's name or 0x key")?;
             Request::Spawn(match word.strip_prefix("0x") {
-                Some(hex) => u64::from_str_radix(hex, 16).map_err(|_| format!("spawn: {word} is not a key"))?,
+                Some(hex) => u64::from_str_radix(hex, 16)
+                    .map_err(|_| format!("spawn: {word} is not a key"))?,
                 None => model_key(word),
             })
         }
         "god" => Request::God(int(0)? != 0),
-        "teleport" => Request::Teleport { to: [float(0)?, float(1)?, float(2)?] },
+        "teleport" => Request::Teleport {
+            to: [float(0)?, float(1)?, float(2)?],
+        },
         _ => return Err(format!("{name}: not a command")),
     }))
 }
@@ -363,9 +393,18 @@ fn parse_script(text: &str) -> Result<Vec<(f32, Command)>, String> {
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .map(|part| {
-            let (at, command) = part.split_once(':').ok_or_else(|| format!("{part}: expected <seconds>:<command>"))?;
-            let at = at.trim().parse::<f32>().ok().filter(|s| s.is_finite() && *s >= 0.0);
-            Ok((at.ok_or_else(|| format!("{part}: the seconds do not read"))?, parse_command(command)?))
+            let (at, command) = part
+                .split_once(':')
+                .ok_or_else(|| format!("{part}: expected <seconds>:<command>"))?;
+            let at = at
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|s| s.is_finite() && *s >= 0.0);
+            Ok((
+                at.ok_or_else(|| format!("{part}: the seconds do not read"))?,
+                parse_command(command)?,
+            ))
         })
         .collect()
 }
@@ -401,8 +440,11 @@ fn read_u32(address: usize) -> Option<u32> {
 /// Three floats at `address`, when they are numbers of a place in a world.
 fn read_vector(address: usize) -> Option<[f32; 3]> {
     let b = mem::read_vec(address, 12)?;
-    let v: [f32; 3] = std::array::from_fn(|i| f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap()));
-    v.iter().all(|c| c.is_finite() && c.abs() < 1.0e6).then_some(v)
+    let v: [f32; 3] =
+        std::array::from_fn(|i| f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap()));
+    v.iter()
+        .all(|c| c.is_finite() && c.abs() < 1.0e6)
+        .then_some(v)
 }
 
 /// What the weather state holds.
@@ -414,7 +456,12 @@ struct Weather {
 }
 
 const CHEAT_SITES: &[Site] = &[Site::CheatDispatch, Site::CheatTable, Site::PlayerPed];
-const WANTED_SITES: &[Site] = &[Site::WantedSet, Site::WantedGet, Site::WantedLevelAt, Site::PlayerPed];
+const WANTED_SITES: &[Site] = &[
+    Site::WantedSet,
+    Site::WantedGet,
+    Site::WantedLevelAt,
+    Site::PlayerPed,
+];
 const CLOCK_SITES: &[Site] = &[Site::ClockSet, Site::ClockTime];
 const PAUSE_SITES: &[Site] = &[Site::ClockPaused];
 const WEATHER_SITES: &[Site] = &[
@@ -475,10 +522,16 @@ impl Game {
     /// Whether what `sites` name was found and the title's update runs.
     fn ready(&self, sites: &[Site], needs_player: bool) -> Result<(), String> {
         if BROKEN.load(Ordering::Relaxed) {
-            return Err("Stopped: the trainer's own work in the title failed once (see ghst-trainer.log).".into());
+            return Err(
+                "Stopped: the trainer's own work in the title failed once (see ghst-trainer.log)."
+                    .into(),
+            );
         }
         if !self.sites.has(sites) {
-            return Err("Not in this executable: the title's code for it was not found (another build).".into());
+            return Err(
+                "Not in this executable: the title's code for it was not found (another build)."
+                    .into(),
+            );
         }
         if FRAMES.load(Ordering::Relaxed) == 0 {
             return Err("Not yet: the title's update has not run (still loading).".into());
@@ -515,15 +568,22 @@ impl Game {
         match *request {
             Request::Cheat(number) => {
                 if number >= places::CHEATS {
-                    return Err(format!("cheat {number}: the title's table has {} cheats", places::CHEATS));
+                    return Err(format!(
+                        "cheat {number}: the title's table has {} cheats",
+                        places::CHEATS
+                    ));
                 }
-                let (Some(dispatch), Some(table)) = (self.at(Site::CheatDispatch), self.at(Site::CheatTable)) else {
+                let (Some(dispatch), Some(table)) =
+                    (self.at(Site::CheatDispatch), self.at(Site::CheatTable))
+                else {
                     return Err(missing.into());
                 };
                 // The table's entry is a function of the title, or the table is not what it was taken for.
                 let handler = mem::read_u64(table + number as usize * 8).unwrap_or(0) as usize;
                 if !(self.base..self.base + self.size).contains(&handler) {
-                    return Err(format!("cheat {number}: the table's entry is not code of the title"));
+                    return Err(format!(
+                        "cheat {number}: the table's entry is not code of the title"
+                    ));
                 }
                 let dispatch: unsafe extern "win64" fn(*const u32) =
                     // SAFETY: the address of the title's dispatcher, found by its pattern.
@@ -535,9 +595,12 @@ impl Game {
             Request::Wanted(level) => {
                 let level = level.clamp(0, 6);
                 let ped = self.ped().ok_or("no player")?;
-                let Some(set) = self.at(Site::WantedSet) else { return Err(missing.into()) };
+                let Some(set) = self.at(Site::WantedSet) else {
+                    return Err(missing.into());
+                };
                 // SAFETY: forwarded from this function's contract.
-                let now = unsafe { self.wanted_level(ped) }.ok_or("the player has no wanted state")?;
+                let now =
+                    unsafe { self.wanted_level(ped) }.ok_or("the player has no wanted state")?;
                 if now == level {
                     return Ok(format!("wanted level already {level}"));
                 }
@@ -562,11 +625,17 @@ impl Game {
                 WANTED.store(after, Ordering::Relaxed);
                 Ok(format!("wanted level {now} -> {level} asked, now {after}"))
             }
-            Request::Time { hour, minute, second } => {
+            Request::Time {
+                hour,
+                minute,
+                second,
+            } => {
                 if !valid_time(hour, minute, second) {
                     return Err(format!("{hour}:{minute}:{second} is not a time of day"));
                 }
-                let Some(set) = self.at(Site::ClockSet) else { return Err(missing.into()) };
+                let Some(set) = self.at(Site::ClockSet) else {
+                    return Err(missing.into());
+                };
                 let before = self.clock();
                 let set: unsafe extern "win64" fn(i32, i32, i32) =
                     // SAFETY: the address of the title's function, found by its pattern.
@@ -578,13 +647,31 @@ impl Game {
             Request::Hour(hour) => {
                 let (_, minute, _) = self.clock().ok_or("the clock does not read")?;
                 // SAFETY: forwarded from this function's contract.
-                unsafe { self.perform(&Request::Time { hour, minute, second: 0 }, frame) }
+                unsafe {
+                    self.perform(
+                        &Request::Time {
+                            hour,
+                            minute,
+                            second: 0,
+                        },
+                        frame,
+                    )
+                }
             }
             Request::Hours(by) => {
                 let (hour, minute, second) = self.clock().ok_or("the clock does not read")?;
                 let hour = (hour + by).rem_euclid(24);
                 // SAFETY: forwarded from this function's contract.
-                unsafe { self.perform(&Request::Time { hour, minute, second }, frame) }
+                unsafe {
+                    self.perform(
+                        &Request::Time {
+                            hour,
+                            minute,
+                            second,
+                        },
+                        frame,
+                    )
+                }
             }
             Request::ClockPaused(paused) => {
                 let at = self.at(Site::ClockPaused).ok_or(missing)?;
@@ -592,21 +679,32 @@ impl Game {
                 if !mem::write(at, &[u8::from(paused)]) {
                     return Err("the clock's switch could not be written".into());
                 }
-                Ok(format!("clock {}", if paused { "stopped" } else { "running" }))
+                Ok(format!(
+                    "clock {}",
+                    if paused { "stopped" } else { "running" }
+                ))
             }
             Request::Weather(index) => {
                 let weather = self.weather().ok_or("the weather table does not read")?;
                 if index as usize >= weather.hashes.len() {
-                    return Err(format!("weather {index}: the title has {} types", weather.hashes.len()));
+                    return Err(format!(
+                        "weather {index}: the title has {} types",
+                        weather.hashes.len()
+                    ));
                 }
-                let Some(force) = self.at(Site::WeatherForce) else { return Err(missing.into()) };
+                let Some(force) = self.at(Site::WeatherForce) else {
+                    return Err(missing.into());
+                };
                 let force: unsafe extern "win64" fn(u32, u32) =
                     // SAFETY: the address of the title's function, found by its pattern.
                     unsafe { std::mem::transmute(force) };
                 // SAFETY: the title's own function, with a type index below its count and no flag.
                 unsafe { force(index, 0) };
                 let after = self.weather().map(|w| (w.prev, w.next, w.forced as i32));
-                Ok(format!("weather type {index} forced (was {} -> {}), now {after:?}", weather.prev, weather.next))
+                Ok(format!(
+                    "weather type {index} forced (was {} -> {}), now {after:?}",
+                    weather.prev, weather.next
+                ))
             }
             Request::WeatherFreeze => {
                 let weather = self.weather().ok_or("the weather table does not read")?;
@@ -614,7 +712,9 @@ impl Game {
                 unsafe { self.perform(&Request::Weather(weather.next), frame) }
             }
             Request::WeatherFree => {
-                let Some(clear) = self.at(Site::WeatherClear) else { return Err(missing.into()) };
+                let Some(clear) = self.at(Site::WeatherClear) else {
+                    return Err(missing.into());
+                };
                 let clear: unsafe extern "win64" fn() =
                     // SAFETY: the address of the title's function, found by its pattern.
                     unsafe { std::mem::transmute(clear) };
@@ -654,14 +754,23 @@ impl Game {
                     (Class::Aircraft { .. }, _) => None,
                 };
                 let ground = match (self.watch_spawn(key, frame, water), water) {
-                    (Ok(()), Some([x, y, h])) => format!("it is set on the water at ({x:.1}, {y:.1}, {h:.1}) when it shows up"),
+                    (Ok(()), Some([x, y, h])) => format!(
+                        "it is set on the water at ({x:.1}, {y:.1}, {h:.1}) when it shows up"
+                    ),
                     (Ok(()), None) => "it is set on the ground when it shows up".to_owned(),
-                    (Err(why), Some(_)) => return Err(format!("Boat not spawned: it could not be moved onto the water ({why}).")),
+                    (Err(why), Some(_)) => {
+                        return Err(format!(
+                            "Boat not spawned: it could not be moved onto the water ({why})."
+                        ));
+                    }
                     (Err(why), None) => format!("it is left where the game puts it: {why}"),
                 };
                 // SAFETY: what the title's vehicle cheats do on this thread: the spawn with a model's key.
                 unsafe { call(key) };
-                Ok(format!("vehicle {key:#018x} asked of the title's spawn (+{:#x}); {ground}", spawn - self.base))
+                Ok(format!(
+                    "vehicle {key:#018x} asked of the title's spawn (+{:#x}); {ground}",
+                    spawn - self.base
+                ))
             }
             Request::God(on) => {
                 GOD.store(on, Ordering::Relaxed);
@@ -673,7 +782,12 @@ impl Game {
                 }
                 // SAFETY: as above; SET_ENTITY_INVINCIBLE with the reference's two slots and on or off.
                 unsafe { self.native(SET_ENTITY_INVINCIBLE, &[me[0], me[1], u64::from(on)]) }?;
-                Ok(format!("god mode {} (the player's reference {:#x} {:#x})", if on { "on" } else { "off" }, me[0], me[1]))
+                Ok(format!(
+                    "god mode {} (the player's reference {:#x} {:#x})",
+                    if on { "on" } else { "off" },
+                    me[0],
+                    me[1]
+                ))
             }
             Request::Teleport { to } => {
                 // SAFETY: forwarded from this function's contract; PLAYER_PED_ID takes no arguments.
@@ -686,7 +800,12 @@ impl Game {
                 // The three axis flags off and the area cleared, as the studio's earlier games' trainers call it
                 // (what the flags do here is not checked); the last float 0.
                 // SAFETY: as above; SET_ENTITY_COORDS with its nine slots.
-                unsafe { self.native(SET_ENTITY_COORDS, &[me[0], me[1], place[0], place[1], 0, 0, 0, 1, 0]) }?;
+                unsafe {
+                    self.native(
+                        SET_ENTITY_COORDS,
+                        &[me[0], me[1], place[0], place[1], 0, 0, 0, 1, 0],
+                    )
+                }?;
                 // SAFETY: forwarded from this function's contract.
                 let world = unsafe { self.world_position() };
                 Ok(format!(
@@ -719,7 +838,10 @@ impl Game {
         // SAFETY: as above; GET_ENTITY_COORDS with the reference's two slots and its flag.
         let out = unsafe { self.native(GET_ENTITY_COORDS, &[me[0], me[1], 1]) }.ok()?;
         let place = [out[0] as u32, (out[0] >> 32) as u32, out[1] as u32].map(f32::from_bits);
-        place.iter().all(|c| c.is_finite() && c.abs() < 1.0e6).then_some(place)
+        place
+            .iter()
+            .all(|c| c.is_finite() && c.abs() < 1.0e6)
+            .then_some(place)
     }
 
     /// Calls the native with `hash` ([`call_native`]); its first four result slots.
@@ -727,9 +849,14 @@ impl Game {
     /// # Safety
     /// On the title's thread, from the deferred call, with the arguments that native takes.
     unsafe fn native(&self, hash: u64, args: &[u64]) -> Result<[u64; 4], String> {
-        let rva = self.natives.find(hash).ok_or_else(|| format!("native {hash:#018x}: not found in this executable"))?;
+        let rva = self
+            .natives
+            .find(hash)
+            .ok_or_else(|| format!("native {hash:#018x}: not found in this executable"))?;
         if args.len() > NATIVE_SLOTS {
-            return Err(format!("native {hash:#018x}: at most {NATIVE_SLOTS} arguments"));
+            return Err(format!(
+                "native {hash:#018x}: at most {NATIVE_SLOTS} arguments"
+            ));
         }
         // SAFETY: a handler the scan found in the image; the rest is the caller's contract.
         Ok(unsafe { call_native(self.base + rva as usize, args) })
@@ -739,16 +866,24 @@ impl Game {
     /// code through the cheat table ([`spawn_call_target`]). Every handler of that form must call the same function,
     /// inside the image, and there must be two or more of them, or the table is not what it was taken for.
     fn spawn_function(&self) -> Result<usize, String> {
-        let table = self.at(Site::CheatTable).ok_or("the title's cheat table was not found")?;
+        let table = self
+            .at(Site::CheatTable)
+            .ok_or("the title's cheat table was not found")?;
         let mut target = None;
         let mut seen = 0;
         for slot in 0..places::CHEATS as usize {
-            let Some(handler) = mem::read_u64(table + slot * 8).map(|v| v as usize) else { continue };
+            let Some(handler) = mem::read_u64(table + slot * 8).map(|v| v as usize) else {
+                continue;
+            };
             if !(self.base..self.base + self.size).contains(&handler) {
                 continue;
             }
-            let Some(code) = mem::read_vec(handler, 19) else { continue };
-            let Some(to) = spawn_call_target(&code, handler) else { continue };
+            let Some(code) = mem::read_vec(handler, 19) else {
+                continue;
+            };
+            let Some(to) = spawn_call_target(&code, handler) else {
+                continue;
+            };
             if target.is_some_and(|t| t != to) {
                 return Err("the vehicle cheats call different functions".into());
             }
@@ -757,7 +892,9 @@ impl Game {
         }
         match target {
             Some(to) if seen >= 2 && (self.base..self.base + self.size).contains(&to) => Ok(to),
-            _ => Err(format!("the title's vehicle spawn was not found ({seen} cheats of its form)")),
+            _ => Err(format!(
+                "the title's vehicle spawn was not found ({seen} cheats of its form)"
+            )),
         }
     }
 
@@ -794,10 +931,12 @@ impl Game {
                 let names: Vec<String> = w
                     .hashes
                     .iter()
-                    .map(|h| match WEATHERS.iter().find(|(_, hash)| hash == h).map(|(n, _)| n) {
-                        Some(name) => (*name).to_owned(),
-                        None => format!("{h:08x}"),
-                    })
+                    .map(
+                        |h| match WEATHERS.iter().find(|(_, hash)| hash == h).map(|(n, _)| n) {
+                            Some(name) => (*name).to_owned(),
+                            None => format!("{h:08x}"),
+                        },
+                    )
                     .collect();
                 let _ = writeln!(
                     s,
@@ -832,14 +971,20 @@ impl Game {
     /// On the title's thread, from the deferred call.
     unsafe fn work(&self) {
         let frame = FRAMES.load(Ordering::Relaxed);
-        let asked: Vec<Request> = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+        let asked: Vec<Request> = QUEUE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+            .collect();
         for request in asked {
             // SAFETY: forwarded from this function's contract.
             match unsafe { self.perform(&request, frame) } {
                 Ok(line) => log(&format!("update {frame}: {line}")),
                 Err(why) => {
                     log(&format!("update {frame}: {request:?} not done: {why}"));
-                    if matches!(request, Request::Spawn(_) | Request::Character(_)) || viper::is_waypoint(&request) {
+                    if matches!(request, Request::Spawn(_) | Request::Character(_))
+                        || viper::is_waypoint(&request)
+                    {
                         knobs::notify(why, true);
                     }
                 }
@@ -860,7 +1005,9 @@ impl Game {
                 }
             }
         }
-        if WORLD_ON.load(Ordering::Relaxed) && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY {
+        if WORLD_ON.load(Ordering::Relaxed)
+            && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY
+        {
             WORLD_AT.store(frame, Ordering::Relaxed);
             // SAFETY: forwarded from this function's contract.
             if let Some(place) = unsafe { self.world_position() } {
@@ -892,9 +1039,21 @@ impl Game {
         }
         if CLOCK_SYNC.load(Ordering::Relaxed) && self.sites.has(CLOCK_SITES) {
             let (hour, minute, second) = local_time();
-            if self.clock().is_some_and(|(h, m, _)| (h, m) != (hour, minute)) {
+            if self
+                .clock()
+                .is_some_and(|(h, m, _)| (h, m) != (hour, minute))
+            {
                 // SAFETY: forwarded from this function's contract.
-                let _ = unsafe { self.perform(&Request::Time { hour, minute, second }, frame) };
+                let _ = unsafe {
+                    self.perform(
+                        &Request::Time {
+                            hour,
+                            minute,
+                            second,
+                        },
+                        frame,
+                    )
+                };
             }
         }
     }
@@ -974,7 +1133,10 @@ unsafe extern "win64" fn copy_ticket(to: *mut u32, from: *const u32) {
 unsafe extern "win64" fn drop_ticket(_ticket: *mut u32) {}
 
 fn ask(request: Request) {
-    QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(request);
+    QUEUE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push_back(request);
 }
 
 /// Where the player's ped is, when the game actions are on and there is one: its place in the world when the natives
@@ -1000,14 +1162,22 @@ pub fn heading() -> Option<[f32; 2]> {
 pub fn teleport(to: [f32; 3]) -> Result<String, String> {
     teleports_ready()?;
     ask(Request::Teleport { to });
-    Ok(format!("Asked the title to set the player at ({:.1}, {:.1}, {:.1}).", to[0], to[1], to[2]))
+    Ok(format!(
+        "Asked the title to set the player at ({:.1}, {:.1}, {:.1}).",
+        to[0], to[1], to[2]
+    ))
 }
 
 /// Whether a teleport can be asked now: the natives for it found, the title's update running, a player there.
 pub fn teleports_ready() -> Result<(), String> {
     let game = running()?;
-    if ![PLAYER_PED_ID, SET_ENTITY_COORDS].iter().all(|&hash| game.natives.find(hash).is_some()) {
-        return Err("Not in this executable: the title's natives for teleports were not found.".into());
+    if ![PLAYER_PED_ID, SET_ENTITY_COORDS]
+        .iter()
+        .all(|&hash| game.natives.find(hash).is_some())
+    {
+        return Err(
+            "Not in this executable: the title's natives for teleports were not found.".into(),
+        );
     }
     game.ready(&[], true)
 }
@@ -1017,7 +1187,9 @@ fn running() -> Result<&'static Game, String> {
     if let Some(game) = GAME.get() {
         return Ok(game);
     }
-    Err(init().reason(since_attach()).unwrap_or_else(|| "Not yet: the game's code is being set up.".into()))
+    Err(init()
+        .reason(since_attach())
+        .unwrap_or_else(|| "Not yet: the game's code is being set up.".into()))
 }
 
 fn init() -> MutexGuard<'static, Init> {
@@ -1070,38 +1242,54 @@ fn available(id: &str) -> Option<Result<(), String>> {
         return Some(Err(why.to_owned()));
     }
     if let Some(feat) = viper::feat(id) {
-        return Some(game.ready(&[], false).and_then(|()| viper::missing(game, feat).map_or(Ok(()), Err)));
+        return Some(
+            game.ready(&[], false)
+                .and_then(|()| viper::missing(game, feat).map_or(Ok(()), Err)),
+        );
     }
     if let Some(extra) = viper_port::feat(id) {
-        return Some(game.ready(&[], false).and_then(|()| viper_port::missing(game, extra).map_or(Ok(()), Err)));
+        return Some(
+            game.ready(&[], false)
+                .and_then(|()| viper_port::missing(game, extra).map_or(Ok(()), Err)),
+        );
     }
     Some(match id {
         "player.heal" => game.ready(CHEAT_SITES, true),
         "world.inspect" => game.ready(&[], false),
-        "hotkey.spawn_vehicle" => {
-            game.ready(&[Site::CheatTable, Site::PlayerPed], true).and_then(|()| game.spawn_function().map(|_| ()))
-        }
+        "hotkey.spawn_vehicle" => game
+            .ready(&[Site::CheatTable, Site::PlayerPed], true)
+            .and_then(|()| game.spawn_function().map(|_| ())),
         "player.god" => game.ready(&[], true).and_then(|()| {
             [PLAYER_PED_ID, SET_ENTITY_INVINCIBLE]
                 .iter()
                 .all(|&hash| game.natives.find(hash).is_some())
                 .then_some(())
-                .ok_or_else(|| "Not in this executable: the title's natives for it were not found.".to_owned())
+                .ok_or_else(|| {
+                    "Not in this executable: the title's natives for it were not found.".to_owned()
+                })
         }),
-        id if id.starts_with(MODEL_PREFIX) => {
-            game.ready(&[Site::CheatTable, Site::PlayerPed], true).and_then(|()| game.spawn_function().map(|_| ()))
-        }
-        id if id == "ped.yourself" || id.starts_with("ped.") => {
-            game.ready(&[], true).and_then(|()| character::missing(game).map_or(Ok(()), Err))
-        }
+        id if id.starts_with(MODEL_PREFIX) => game
+            .ready(&[Site::CheatTable, Site::PlayerPed], true)
+            .and_then(|()| game.spawn_function().map(|_| ())),
+        id if id == "ped.yourself" || id.starts_with("ped.") => game
+            .ready(&[], true)
+            .and_then(|()| character::missing(game).map_or(Ok(()), Err)),
         "weapons.pickup" => game.ready(&[], true),
-        "player.wanted" | "player.clear_wanted" | "player.never_wanted" => game.ready(WANTED_SITES, true),
-        "time.hour" | "time.forward" | "time.back" | "time.system" => game.ready(CLOCK_SITES, false),
+        "player.wanted" | "player.clear_wanted" | "player.never_wanted" => {
+            game.ready(WANTED_SITES, true)
+        }
+        "time.hour" | "time.forward" | "time.back" | "time.system" => {
+            game.ready(CLOCK_SITES, false)
+        }
         id if TIMES.iter().any(|(row, _, _)| *row == id) => game.ready(CLOCK_SITES, false),
         "time.paused" => game.ready(PAUSE_SITES, false),
-        "weather.type" | "weather.freeze" | "weather.natural" => game.ready(WEATHER_SITES, false).and_then(|()| {
-            game.weather().map(|_| ()).ok_or_else(|| "Not yet: the title's weather types are not loaded.".to_owned())
-        }),
+        "weather.type" | "weather.freeze" | "weather.natural" => {
+            game.ready(WEATHER_SITES, false).and_then(|()| {
+                game.weather()
+                    .map(|_| ())
+                    .ok_or_else(|| "Not yet: the title's weather types are not loaded.".to_owned())
+            })
+        }
         _ => return None,
     })
 }
@@ -1126,7 +1314,9 @@ fn value(id: &str) -> Option<Value> {
         "player.god" => Value::Bool(GOD.load(Ordering::Relaxed)),
         "time.hour" => Value::Number(f64::from(game.clock().map_or(0, |(hour, _, _)| hour))),
         "time.paused" => {
-            let paused = game.at(Site::ClockPaused).and_then(|at| mem::read_vec(at, 1));
+            let paused = game
+                .at(Site::ClockPaused)
+                .and_then(|at| mem::read_vec(at, 1));
             Value::Bool(paused.is_some_and(|b| b[0] != 0))
         }
         "time.system" => Value::Bool(CLOCK_SYNC.load(Ordering::Relaxed)),
@@ -1177,47 +1367,111 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         ),
         ("hotkey.spawn_vehicle", _) => {
             let name = viper::config().vehicle.clone();
-            asked(Request::Spawn(model_key(&name)), format!("Asked the title's vehicle spawn for {name}."))
+            asked(
+                Request::Spawn(model_key(&name)),
+                format!("Asked the title's vehicle spawn for {name}."),
+            )
         }
         ("world.inspect", _) => asked(Request::Info, "Written to ghst-trainer.log.".into()),
-        ("weather.natural", _) => asked(Request::WeatherFree, "Asked for the weather to follow its cycle.".into()),
+        ("weather.natural", _) => asked(
+            Request::WeatherFree,
+            "Asked for the weather to follow its cycle.".into(),
+        ),
         (id, _) if TIMES.iter().any(|(row, _, _)| *row == id) => {
-            let (_, label, hour) = TIMES.iter().find(|(row, _, _)| *row == id).copied().unwrap_or(("", "", 12));
-            asked(Request::Time { hour, minute: 0, second: 0 }, format!("Asked for {label} ({hour}:00)."))
+            let (_, label, hour) = TIMES
+                .iter()
+                .find(|(row, _, _)| *row == id)
+                .copied()
+                .unwrap_or(("", "", 12));
+            asked(
+                Request::Time {
+                    hour,
+                    minute: 0,
+                    second: 0,
+                },
+                format!("Asked for {label} ({hour}:00)."),
+            )
         }
         (id, _) if id.starts_with(MODEL_PREFIX) => {
             let name = &id[MODEL_PREFIX.len()..];
-            asked(Request::Spawn(model_key(name)), format!("Asked the title's vehicle spawn for {name}."))
+            asked(
+                Request::Spawn(model_key(name)),
+                format!("Asked the title's vehicle spawn for {name}."),
+            )
         }
-        ("weapons.pickup", Value::Bool(on)) => {
-            leonida_menu::config::set_weapon_pickups(on)
-                .map(|()| Some(format!("Weapons will be {}.", if on { "dropped as pickups at your feet" } else { "given into your inventory" })))
-                .map_err(|why| format!("The setting was changed for this session only: {why}"))
-                .or_else(|why| Ok(Some(format!("Weapons will be {} ({why}).", if on { "dropped as pickups" } else { "given to you" }))))
-        }
-        ("ped.yourself", _) => asked(Request::Character(None), "Asked to switch back to your own character.".into()),
+        ("weapons.pickup", Value::Bool(on)) => leonida_menu::config::set_weapon_pickups(on)
+            .map(|()| {
+                Some(format!(
+                    "Weapons will be {}.",
+                    if on {
+                        "dropped as pickups at your feet"
+                    } else {
+                        "given into your inventory"
+                    }
+                ))
+            })
+            .map_err(|why| format!("The setting was changed for this session only: {why}"))
+            .or_else(|why| {
+                Ok(Some(format!(
+                    "Weapons will be {} ({why}).",
+                    if on {
+                        "dropped as pickups"
+                    } else {
+                        "given to you"
+                    }
+                )))
+            }),
+        ("ped.yourself", _) => asked(
+            Request::Character(None),
+            "Asked to switch back to your own character.".into(),
+        ),
         (id, _) if ped_hash(id).is_some() => {
             let hash = ped_hash(id).unwrap();
-            asked(Request::Character(Some(hash)), format!("Asked to play as {}.", leonida_menu::peds::ped_of(hash).map_or_else(|| format!("{hash:#018x}"), |p| p.name.to_owned())))
+            asked(
+                Request::Character(Some(hash)),
+                format!(
+                    "Asked to play as {}.",
+                    leonida_menu::peds::ped_of(hash)
+                        .map_or_else(|| format!("{hash:#018x}"), |p| p.name.to_owned())
+                ),
+            )
         }
         ("player.wanted", Value::Number(level)) => {
             let level = level.round().clamp(0.0, 6.0) as i32;
             // Shown at once; the title's answer replaces it at its next update.
             WANTED.store(level, Ordering::Relaxed);
-            asked(Request::Wanted(level), format!("Asked for wanted level {level}."))
+            asked(
+                Request::Wanted(level),
+                format!("Asked for wanted level {level}."),
+            )
         }
-        ("player.clear_wanted", _) => asked(Request::Wanted(0), "Asked for the wanted level to be cleared.".into()),
+        ("player.clear_wanted", _) => asked(
+            Request::Wanted(0),
+            "Asked for the wanted level to be cleared.".into(),
+        ),
         ("player.god", Value::Bool(on)) => {
             // Shown at once; kept up on the title's thread while on.
             GOD.store(on, Ordering::Relaxed);
             asked(
                 Request::God(on),
-                if on { "God mode: the title is asked to make the player invincible." } else { "God mode off." }.into(),
+                if on {
+                    "God mode: the title is asked to make the player invincible."
+                } else {
+                    "God mode off."
+                }
+                .into(),
             )
         }
         ("player.never_wanted", Value::Bool(on)) => {
             NEVER_WANTED.store(on, Ordering::Relaxed);
-            Ok(Some(if on { "The wanted level is cleared whenever it rises." } else { "The wanted level is the title's again." }.into()))
+            Ok(Some(
+                if on {
+                    "The wanted level is cleared whenever it rises."
+                } else {
+                    "The wanted level is the title's again."
+                }
+                .into(),
+            ))
         }
         ("time.hour", Value::Number(hour)) => {
             let hour = (hour.round() as i32).rem_euclid(24);
@@ -1227,23 +1481,53 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         ("time.back", _) => asked(Request::Hours(-1), "Asked for an hour back.".into()),
         ("time.paused", Value::Bool(on)) => asked(
             Request::ClockPaused(on),
-            if on { "Asked for the clock to stop." } else { "Asked for the clock to run." }.into(),
+            if on {
+                "Asked for the clock to stop."
+            } else {
+                "Asked for the clock to run."
+            }
+            .into(),
         ),
         ("time.system", Value::Bool(on)) => {
             CLOCK_SYNC.store(on, Ordering::Relaxed);
-            Ok(Some(if on { "The time of day follows the PC's clock." } else { "The time of day is the title's again." }.into()))
+            Ok(Some(
+                if on {
+                    "The time of day follows the PC's clock."
+                } else {
+                    "The time of day is the title's again."
+                }
+                .into(),
+            ))
         }
         ("weather.type", Value::Index(choice)) => {
-            let Some(&(name, hash)) = WEATHERS.get(choice) else { return Some(Err("No such weather.".into())) };
-            match game.weather().map(|w| (index_of(&w.hashes, hash), w.hashes.len())) {
-                Some((Some(index), _)) => asked(Request::Weather(index as u32), format!("Asked for {name}.")),
-                Some((None, count)) => Err(format!("The title has no weather type named {name} (it has {count} types).")),
+            let Some(&(name, hash)) = WEATHERS.get(choice) else {
+                return Some(Err("No such weather.".into()));
+            };
+            match game
+                .weather()
+                .map(|w| (index_of(&w.hashes, hash), w.hashes.len()))
+            {
+                Some((Some(index), _)) => {
+                    asked(Request::Weather(index as u32), format!("Asked for {name}."))
+                }
+                Some((None, count)) => Err(format!(
+                    "The title has no weather type named {name} (it has {count} types)."
+                )),
                 None => Err("The title's weather types are not loaded.".into()),
             }
         }
         ("weather.freeze", Value::Bool(on)) => asked(
-            if on { Request::WeatherFreeze } else { Request::WeatherFree },
-            if on { "Asked for the weather to stay as it is." } else { "Asked for the weather to run again." }.into(),
+            if on {
+                Request::WeatherFreeze
+            } else {
+                Request::WeatherFree
+            },
+            if on {
+                "Asked for the weather to stay as it is."
+            } else {
+                "Asked for the weather to run again."
+            }
+            .into(),
         ),
         _ => return None,
     })
@@ -1251,28 +1535,38 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
 
 /// Runs `VICTORY_TRAINER_RUN` on a thread of its own, which only queues.
 fn run_script(script: Vec<(f32, Command)>) {
-    let spawned = std::thread::Builder::new().name("ghst-trainer-script".into()).spawn(move || {
-        let start = std::time::Instant::now();
-        for (at, command) in script {
-            let wait = Duration::from_secs_f32(at).saturating_sub(start.elapsed());
-            std::thread::sleep(wait);
-            let request = match command {
-                Command::Do(request) => request,
-                Command::WeatherNamed(name) => {
-                    let found = GAME.get().and_then(Game::weather).and_then(|w| index_of(&w.hashes, joaat(&name)));
-                    match found {
-                        Some(index) => Request::Weather(index as u32),
-                        None => {
-                            log(&format!("at {at} s: the title has no weather type named {name}"));
-                            continue;
+    let spawned = std::thread::Builder::new()
+        .name("ghst-trainer-script".into())
+        .spawn(move || {
+            let start = std::time::Instant::now();
+            for (at, command) in script {
+                let wait = Duration::from_secs_f32(at).saturating_sub(start.elapsed());
+                std::thread::sleep(wait);
+                let request = match command {
+                    Command::Do(request) => request,
+                    Command::WeatherNamed(name) => {
+                        let found = GAME
+                            .get()
+                            .and_then(Game::weather)
+                            .and_then(|w| index_of(&w.hashes, joaat(&name)));
+                        match found {
+                            Some(index) => Request::Weather(index as u32),
+                            None => {
+                                log(&format!(
+                                    "at {at} s: the title has no weather type named {name}"
+                                ));
+                                continue;
+                            }
                         }
                     }
-                }
-            };
-            log(&format!("at {at} s: asking {request:?} (updates so far: {})", FRAMES.load(Ordering::Relaxed)));
-            ask(request);
-        }
-    });
+                };
+                log(&format!(
+                    "at {at} s: asking {request:?} (updates so far: {})",
+                    FRAMES.load(Ordering::Relaxed)
+                ));
+                ask(request);
+            }
+        });
     if spawned.is_err() {
         log("the script's thread could not be started");
     }
@@ -1293,7 +1587,11 @@ pub fn set_off(why: &str) {
 /// [`crate::init`].
 pub fn provide() {
     LazyLock::force(&ATTACHED);
-    leonida_menu::knobs::provide_game(leonida_menu::knobs::GameHook { available, value, apply });
+    leonida_menu::knobs::provide_game(leonida_menu::knobs::GameHook {
+        available,
+        value,
+        apply,
+    });
 }
 
 /// The hooked call and the cheat input function it calls, as offsets in the image: at VIper's addresses when VIper's
@@ -1303,13 +1601,19 @@ pub fn provide() {
 /// `base` is the title's executable `info` describes, mapped.
 unsafe fn hook_sites(base: usize, info: &ImageInfo) -> Option<(usize, usize)> {
     let pad = &engine_sites::ENGINE_SITES[engine_sites::Engine::CheatProcessPadInput as usize];
-    let (update, call) = (pad.rva as usize, (pad.rva as usize).checked_sub(engine_sites::HOOK_CALL_BEFORE_PAD_INPUT)?);
+    let (update, call) = (
+        pad.rva as usize,
+        (pad.rva as usize).checked_sub(engine_sites::HOOK_CALL_BEFORE_PAD_INPUT)?,
+    );
     let exact = leonida_sites::pattern::Pattern::parse(pad.bytes)?;
     let at_viper = update + 32 < info.size_of_image as usize
-        && mem::read_vec(base + call, 5).is_some_and(|b| b[0] == 0xE8 && b[1..] == crate::hook::CALL_BEFORE)
+        && mem::read_vec(base + call, 5)
+            .is_some_and(|b| b[0] == 0xE8 && b[1..] == crate::hook::CALL_BEFORE)
         && mem::read_vec(base + update, 32).is_some_and(|b| exact.matches(&b));
     if at_viper {
-        log("game actions: the cheat input function is at VIper's address (no scan under the loader lock)");
+        log(
+            "game actions: the cheat input function is at VIper's address (no scan under the loader lock)",
+        );
         return Some((call, update));
     }
     // SAFETY: forwarded from this function's contract.
@@ -1338,7 +1642,9 @@ pub unsafe fn offer_image(base: usize, name: &str, under_loader_lock: bool) {
         match INSTALLING.try_lock() {
             Ok(one) => one,
             Err(_) => {
-                log(&format!("init: {name} mapped while another image is looked at; the watchdog looks at it"));
+                log(&format!(
+                    "init: {name} mapped while another image is looked at; the watchdog looks at it"
+                ));
                 return;
             }
         }
@@ -1351,11 +1657,20 @@ pub unsafe fn offer_image(base: usize, name: &str, under_loader_lock: bool) {
             return;
         }
     }
-    let Some(info) = mem::read_vec(base, leonida_sites::pe::HEADERS_LEN).as_deref().and_then(ImageInfo::parse) else {
-        log(&format!("init: {name} at {base:#x}: its headers do not read"));
+    let Some(info) = mem::read_vec(base, leonida_sites::pe::HEADERS_LEN)
+        .as_deref()
+        .and_then(ImageInfo::parse)
+    else {
+        log(&format!(
+            "init: {name} at {base:#x}: its headers do not read"
+        ));
         return;
     };
-    let when = if under_loader_lock { "from the DLL-load notification" } else { "found by the watchdog" };
+    let when = if under_loader_lock {
+        "from the DLL-load notification"
+    } else {
+        "found by the watchdog"
+    };
     log(&format!(
         "init: {name} at {base:#x} ({when}): {:#x} bytes, executable stamp {:#010x}, IMAGE_FILE_DLL {}",
         info.size_of_image, info.timestamp, info.is_dll
@@ -1371,20 +1686,30 @@ pub unsafe fn offer_image(base: usize, name: &str, under_loader_lock: bool) {
     // Before the call is rewritten: the hook calls the title's function from its first run on.
     CHEATS_UPDATE.store(base + update, Ordering::Release);
     // SAFETY: the game's mapped code, found above; the hook is a function of this DLL, which stays loaded.
-    if let Err(why) = unsafe { crate::hook::redirect_call(base + call, frame_hook as extern "win64" fn() as usize) } {
-        set_off(&format!("the game's cheat update could not be hooked: {why}"));
+    if let Err(why) = unsafe {
+        crate::hook::redirect_call(base + call, frame_hook as extern "win64" fn() as usize)
+    } {
+        set_off(&format!(
+            "the game's cheat update could not be hooked: {why}"
+        ));
         return;
     }
     init().hooked();
     let _ = IMAGE.set((base, info.clone()));
-    let late = if under_loader_lock { "before any of its code ran" } else { "while it runs" };
+    let late = if under_loader_lock {
+        "before any of its code ran"
+    } else {
+        "while it runs"
+    };
     log(&format!(
         "init: chose {name} as the game's image: it holds the cheat input function ({name}+{update:#x}); hooked its call at +{call:#x} ({late}); scanning on a thread of ours"
     ));
-    let spawned = std::thread::Builder::new().name("ghst-trainer-scan".into()).spawn(move || {
-        // SAFETY: the image stays mapped for the life of the process; its code is only read.
-        unsafe { scan(base, &info) }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("ghst-trainer-scan".into())
+        .spawn(move || {
+            // SAFETY: the image stays mapped for the life of the process; its code is only read.
+            unsafe { scan(base, &info) }
+        });
     if spawned.is_err() {
         // The watchdog runs the scan instead.
         init().scan_failed("the scan thread could not be started");
@@ -1465,7 +1790,9 @@ pub fn watchdog() {
         }
     });
     if spawned.is_err() {
-        log("init: the watchdog thread could not be started (only the DLL-load notification is left)");
+        log(
+            "init: the watchdog thread could not be started (only the DLL-load notification is left)",
+        );
     }
 }
 
@@ -1477,16 +1804,27 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
     let started = std::time::Instant::now();
     // SAFETY: forwarded from this function's contract.
     let sites = unsafe { places::find(base, info, None) };
-    log(&format!("game actions: {} of {} sites found in the title's code", sites.count(), places::SITES));
+    log(&format!(
+        "game actions: {} of {} sites found in the title's code",
+        sites.count(),
+        places::SITES
+    ));
     for line in &sites.missing {
         log(&format!("game actions: not found: {line}"));
     }
     let Some(defer) = sites.get(Site::Defer) else {
-        return Err("pattern Defer (the game's deferred call) not found (another build of the game?)".into());
+        return Err(
+            "pattern Defer (the game's deferred call) not found (another build of the game?)"
+                .into(),
+        );
     };
     // SAFETY: forwarded from this function's contract.
     let engine = unsafe { engine_sites::find(base, info) };
-    let build = if info.timestamp == engine_sites::VIPER_TIMESTAMP { "VIper's build, 1.0.2.1" } else { "not VIper's build" };
+    let build = if info.timestamp == engine_sites::VIPER_TIMESTAMP {
+        "VIper's build, 1.0.2.1"
+    } else {
+        "not VIper's build"
+    };
     log(&format!(
         "game actions: {} of {} of VIper's engine sites found (executable {:#010x}, {build})",
         engine.count(),
@@ -1500,7 +1838,11 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
         base,
         size: info.size_of_image as usize,
         // SAFETY: the address of the title's function, found by its pattern.
-        defer: unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(u32, *const Closure)>(base + defer) },
+        defer: unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(u32, *const Closure)>(
+                base + defer,
+            )
+        },
         sites,
         // SAFETY: this function's contract: the mapped image, its code not written.
         natives: unsafe { natives::find(base, info) },
@@ -1520,20 +1862,29 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
         ("GET_ENTITY_COORDS", GET_ENTITY_COORDS),
         ("CLEAR_PLAYER_WANTED_LEVEL", CLEAR_PLAYER_WANTED_LEVEL),
     ] {
-        let found = if game.natives.find(hash).is_some() { "found" } else { "NOT found (its items stay dimmed)" };
+        let found = if game.natives.find(hash).is_some() {
+            "found"
+        } else {
+            "NOT found (its items stay dimmed)"
+        };
         log(&format!("game actions: native {name} {found}"));
     }
     for line in viper::report(&game) {
         log(&format!("game actions: VIper row {line}"));
     }
     WORLD_ON.store(
-        [PLAYER_PED_ID, GET_ENTITY_COORDS].iter().all(|&hash| game.natives.find(hash).is_some()),
+        [PLAYER_PED_ID, GET_ENTITY_COORDS]
+            .iter()
+            .all(|&hash| game.natives.find(hash).is_some()),
         Ordering::Relaxed,
     );
     if GAME.set(game).is_err() {
         return Ok(());
     }
-    log(&format!("game actions: on (looking took {} ms)", started.elapsed().as_millis()));
+    log(&format!(
+        "game actions: on (looking took {} ms)",
+        started.elapsed().as_millis()
+    ));
     if let Ok(text) = std::env::var("VICTORY_TRAINER_RUN") {
         match parse_script(&text) {
             Ok(script) => run_script(script),
@@ -1545,7 +1896,10 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
 
 #[cfg(test)]
 mod spawn_tests {
-    use super::{CallContext, Class, call_native, class_of_key, model_key, murmur3_x64_128_low, spawn_call_target};
+    use super::{
+        CallContext, Class, call_native, class_of_key, model_key, murmur3_x64_128_low,
+        spawn_call_target,
+    };
 
     /// Writes the sum of its arguments, their count and whether both slot arrays are 16-byte aligned (0) into
     /// its first three result slots, as a native handler writes its results.
@@ -1563,10 +1917,20 @@ mod spawn_tests {
     #[test]
     fn a_native_call_hands_its_handler_the_slots_and_the_count() {
         // SAFETY: a handler of this test's, which takes one call context.
-        let out = unsafe { call_native(adder as unsafe extern "win64" fn(*mut CallContext) as usize, &[1, 2, 3]) };
+        let out = unsafe {
+            call_native(
+                adder as unsafe extern "win64" fn(*mut CallContext) as usize,
+                &[1, 2, 3],
+            )
+        };
         assert_eq!(out, [6, 3, 0, 0]);
         // SAFETY: as above.
-        let none = unsafe { call_native(adder as unsafe extern "win64" fn(*mut CallContext) as usize, &[]) };
+        let none = unsafe {
+            call_native(
+                adder as unsafe extern "win64" fn(*mut CallContext) as usize,
+                &[],
+            )
+        };
         assert_eq!(none, [0, 0, 0, 0]);
     }
 
@@ -1574,8 +1938,14 @@ mod spawn_tests {
     fn a_spawns_key_tells_boats_and_aircraft() {
         assert_eq!(class_of_key(model_key("dibnah")), Class::Boat);
         assert_eq!(class_of_key(model_key("Seashark")), Class::Boat);
-        assert_eq!(class_of_key(model_key("buzzard")), Class::Aircraft { floats: false });
-        assert_eq!(class_of_key(model_key("dodo")), Class::Aircraft { floats: true });
+        assert_eq!(
+            class_of_key(model_key("buzzard")),
+            Class::Aircraft { floats: false }
+        );
+        assert_eq!(
+            class_of_key(model_key("dodo")),
+            Class::Aircraft { floats: true }
+        );
         assert_eq!(class_of_key(model_key("sanchez")), Class::Land);
         assert_eq!(class_of_key(0x10d3), Class::Land);
     }
@@ -1585,10 +1955,19 @@ mod spawn_tests {
         // The algorithm's published vectors (seed 0, h1): no tail, a tail of five, two blocks and a tail of 11.
         assert_eq!(murmur3_x64_128_low(b""), 0);
         assert_eq!(murmur3_x64_128_low(b"hello"), 0xcbd8_a7b3_41bd_9b02);
-        assert_eq!(murmur3_x64_128_low(b"The quick brown fox jumps over the lazy dog"), 0xe34b_bc7b_bc07_1b6c);
+        assert_eq!(
+            murmur3_x64_128_low(b"The quick brown fox jumps over the lazy dog"),
+            0xe34b_bc7b_bc07_1b6c
+        );
         // A block and a tail of three.
-        assert_eq!(murmur3_x64_128_low(b"0123456789abcdefXYZ"), 0x99d3_7502_6c4a_901d);
-        assert_eq!(model_key("The quick brown fox jumps over the lazy dog"), 0xbce4_e9fe_e2ad_86b3);
+        assert_eq!(
+            murmur3_x64_128_low(b"0123456789abcdefXYZ"),
+            0x99d3_7502_6c4a_901d
+        );
+        assert_eq!(
+            model_key("The quick brown fox jumps over the lazy dog"),
+            0xbce4_e9fe_e2ad_86b3
+        );
         assert_eq!(model_key("SANCHEZ"), model_key("sanchez"));
         // Keys of NativeDB's vehicles.tsv (mm3_lo64), among them models whose shown name was replaced.
         assert_eq!(model_key("airbus"), 0xEEBA_E6AD_3830_E800);
@@ -1599,7 +1978,9 @@ mod spawn_tests {
     #[test]
     fn a_vehicle_cheat_gives_the_spawn_it_calls() {
         // sub rsp, 28h; mov rcx, imm64; call rel32 (+0x40), from a handler at 0x1000.
-        let mut code = vec![0x48, 0x83, 0xEC, 0x28, 0x48, 0xB9, 1, 2, 3, 4, 5, 6, 7, 8, 0xE8];
+        let mut code = vec![
+            0x48, 0x83, 0xEC, 0x28, 0x48, 0xB9, 1, 2, 3, 4, 5, 6, 7, 8, 0xE8,
+        ];
         code.extend_from_slice(&0x40i32.to_le_bytes());
         assert_eq!(spawn_call_target(&code, 0x1000), Some(0x1000 + 19 + 0x40));
         // A call backwards.
@@ -1628,8 +2009,14 @@ mod tests {
         assert_eq!(joaat("rain"), joaat("RAIN"));
         assert_eq!(joaat("SNOW"), 0xefb6eff6);
         // VIper's weather hashes are the joaat of the names, and all differ.
-        assert_eq!(WEATHERS.iter().find(|(n, _)| *n == "Rain").unwrap().1, joaat("RAIN"));
-        assert_eq!(WEATHERS.iter().find(|(n, _)| *n == "Thunder").unwrap().1, joaat("THUNDER"));
+        assert_eq!(
+            WEATHERS.iter().find(|(n, _)| *n == "Rain").unwrap().1,
+            joaat("RAIN")
+        );
+        assert_eq!(
+            WEATHERS.iter().find(|(n, _)| *n == "Thunder").unwrap().1,
+            joaat("THUNDER")
+        );
         let mut hashes: Vec<u32> = WEATHERS.iter().map(|(_, h)| *h).collect();
         hashes.sort_unstable();
         hashes.dedup();
@@ -1649,10 +2036,17 @@ mod tests {
     fn every_game_row_of_the_menu_is_answered_here() {
         const { assert!(CHEAT_HEALTH < places::CHEATS) };
         let pages = leonida_menu::tree::pages();
-        let ids: Vec<&str> = pages.iter().flat_map(|p| p.items.iter().map(|i| i.id)).collect();
+        let ids: Vec<&str> = pages
+            .iter()
+            .flat_map(|p| p.items.iter().map(|i| i.id))
+            .collect();
         // Every row but the menu's own and the teleports (the menu's player hook) is the game actions'.
         for id in &ids {
-            let menus = id.starts_with("go.") || id.starts_with("teleport.") || id.starts_with("menu.") || id.starts_with("settings.") || id.starts_with("hdr.");
+            let menus = id.starts_with("go.")
+                || id.starts_with("teleport.")
+                || id.starts_with("menu.")
+                || id.starts_with("settings.")
+                || id.starts_with("hdr.");
             assert_eq!(ours(id), !menus, "{id}");
         }
         for id in [
@@ -1672,8 +2066,15 @@ mod tests {
             assert!(ids.contains(&id), "{id}");
             assert!(ours(id), "{id}");
         }
-        assert!(ids.iter().filter(|id| ours(id)).all(|id| !id.starts_with("go.") && !id.starts_with("teleport.")));
-        assert!(ids.iter().any(|id| id.starts_with(MODEL_PREFIX) && ours(id)));
+        assert!(
+            ids.iter()
+                .filter(|id| ours(id))
+                .all(|id| !id.starts_with("go.") && !id.starts_with("teleport."))
+        );
+        assert!(
+            ids.iter()
+                .any(|id| id.starts_with(MODEL_PREFIX) && ours(id))
+        );
     }
 
     #[test]
@@ -1682,23 +2083,62 @@ mod tests {
         assert_eq!(parse_command("info"), d(Request::Info));
         assert_eq!(parse_command(" cheat 2 "), d(Request::Cheat(2)));
         assert_eq!(parse_command("wanted 3"), d(Request::Wanted(3)));
-        assert_eq!(parse_command("time 12"), d(Request::Time { hour: 12, minute: 0, second: 0 }));
-        assert_eq!(parse_command("time 7 30 15"), d(Request::Time { hour: 7, minute: 30, second: 15 }));
+        assert_eq!(
+            parse_command("time 12"),
+            d(Request::Time {
+                hour: 12,
+                minute: 0,
+                second: 0
+            })
+        );
+        assert_eq!(
+            parse_command("time 7 30 15"),
+            d(Request::Time {
+                hour: 7,
+                minute: 30,
+                second: 15
+            })
+        );
         assert_eq!(parse_command("hours -2"), d(Request::Hours(-2)));
         assert_eq!(parse_command("pause 1"), d(Request::ClockPaused(true)));
         assert_eq!(parse_command("pause 0"), d(Request::ClockPaused(false)));
         assert_eq!(parse_command("weather 4"), d(Request::Weather(4)));
         assert_eq!(parse_command("weather free"), d(Request::WeatherFree));
         assert_eq!(parse_command("weather freeze"), d(Request::WeatherFreeze));
-        assert_eq!(parse_command("weather RAIN"), Ok(Command::WeatherNamed("RAIN".into())));
-        assert_eq!(parse_command("spawn Sanchez"), d(Request::Spawn(model_key("sanchez"))));
+        assert_eq!(
+            parse_command("weather RAIN"),
+            Ok(Command::WeatherNamed("RAIN".into()))
+        );
+        assert_eq!(
+            parse_command("spawn Sanchez"),
+            d(Request::Spawn(model_key("sanchez")))
+        );
         assert_eq!(parse_command("spawn 0x10d3"), d(Request::Spawn(0x10d3)));
         assert_eq!(parse_command("god 1"), d(Request::God(true)));
         assert_eq!(parse_command("god 0"), d(Request::God(false)));
-        assert_eq!(parse_command("teleport 1 2.5 -3"), d(Request::Teleport { to: [1.0, 2.5, -3.0] }));
+        assert_eq!(
+            parse_command("teleport 1 2.5 -3"),
+            d(Request::Teleport {
+                to: [1.0, 2.5, -3.0]
+            })
+        );
         for wrong in [
-            "", "fly", "cheat", "cheat x", "cheat -1", "wanted", "time", "weather", "spawn", "spawn 0xzz", "god",
-            "teleport 1 2", "teleport 1 2 inf", "nudge 0 0 1", "lift 4", "native 0x6471F11FF69D8A77",
+            "",
+            "fly",
+            "cheat",
+            "cheat x",
+            "cheat -1",
+            "wanted",
+            "time",
+            "weather",
+            "spawn",
+            "spawn 0xzz",
+            "god",
+            "teleport 1 2",
+            "teleport 1 2 inf",
+            "nudge 0 0 1",
+            "lift 4",
+            "native 0x6471F11FF69D8A77",
         ] {
             assert!(parse_command(wrong).is_err(), "{wrong:?}");
         }
@@ -1720,7 +2160,12 @@ mod tests {
     #[test]
     fn times_of_day_are_checked() {
         assert!(valid_time(0, 0, 0) && valid_time(23, 59, 59));
-        assert!(!valid_time(24, 0, 0) && !valid_time(-1, 0, 0) && !valid_time(0, 60, 0) && !valid_time(0, 0, 60));
+        assert!(
+            !valid_time(24, 0, 0)
+                && !valid_time(-1, 0, 0)
+                && !valid_time(0, 60, 0)
+                && !valid_time(0, 0, 60)
+        );
         let (hour, minute, second) = local_time();
         assert!(valid_time(hour, minute, second));
     }

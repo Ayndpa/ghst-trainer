@@ -37,33 +37,48 @@ fn name_at(image: &(impl Image + ?Sized), rva: usize) -> Option<&[u8]> {
 
 /// The import table's slots (offsets from the image's base) of `function` imported from a DLL `dll` accepts
 /// (it gets the DLL's name, lower-cased). Imports by ordinal are not looked at.
-pub fn slots(image: &(impl Image + ?Sized), dll: impl Fn(&str) -> bool, function: &str) -> Vec<usize> {
+pub fn slots(
+    image: &(impl Image + ?Sized),
+    dll: impl Fn(&str) -> bool,
+    function: &str,
+) -> Vec<usize> {
     let mut found = Vec::new();
-    let Some(nt) = u32_at(image, 0x3C).map(|v| v as usize) else { return found };
+    let Some(nt) = u32_at(image, 0x3C).map(|v| v as usize) else {
+        return found;
+    };
     if image.bytes(nt, 4) != Some(b"PE\0\0") || u16_at(image, nt + 24) != Some(0x20B) {
         return found;
     }
     // The optional header's data directories start 112 bytes in; the import directory is the second.
-    let Some(table) = u32_at(image, nt + 24 + 112 + 8).map(|v| v as usize) else { return found };
+    let Some(table) = u32_at(image, nt + 24 + 112 + 8).map(|v| v as usize) else {
+        return found;
+    };
     if table == 0 {
         return found;
     }
     for d in (0..4096).map(|i| table + i * 20) {
-        let (Some(names), Some(name), Some(iat)) = (u32_at(image, d), u32_at(image, d + 12), u32_at(image, d + 16))
-        else {
+        let (Some(names), Some(name), Some(iat)) = (
+            u32_at(image, d),
+            u32_at(image, d + 12),
+            u32_at(image, d + 16),
+        ) else {
             break;
         };
         if name == 0 && iat == 0 {
             break;
         }
-        let Some(dll_name) = name_at(image, name as usize) else { continue };
+        let Some(dll_name) = name_at(image, name as usize) else {
+            continue;
+        };
         if !dll(&String::from_utf8_lossy(dll_name).to_ascii_lowercase()) {
             continue;
         }
         // The names come from the lookup table; without one, from the address table as it was on disk.
         let lookup = if names != 0 { names } else { iat } as usize;
         for i in 0..65536 {
-            let Some(entry) = u64_at(image, lookup + i * 8) else { break };
+            let Some(entry) = u64_at(image, lookup + i * 8) else {
+                break;
+            };
             if entry == 0 {
                 break;
             }
@@ -110,7 +125,8 @@ pub(crate) mod tests {
                 free = (free + 2 + f.len() + 1).next_multiple_of(8);
                 b[ilt + i * 8..ilt + i * 8 + 8].copy_from_slice(&(hint as u64).to_le_bytes());
                 // Bound: the address table holds addresses, not names.
-                b[iat + i * 8..iat + i * 8 + 8].copy_from_slice(&(0x7FF0_0000_0000u64 + i as u64).to_le_bytes());
+                b[iat + i * 8..iat + i * 8 + 8]
+                    .copy_from_slice(&(0x7FF0_0000_0000u64 + i as u64).to_le_bytes());
                 slots.push(((*f).to_owned(), iat + i * 8));
             }
             if !lookup {
@@ -140,11 +156,21 @@ pub(crate) mod tests {
             let keys = slots(&b[..], user32, "GetAsyncKeyState");
             // The one from user32, not kernel32's of the same name.
             assert_eq!(keys.len(), 1);
-            assert_eq!(keys[0], s.iter().filter(|(f, _)| f == "GetAsyncKeyState").nth(1).unwrap().1);
+            assert_eq!(
+                keys[0],
+                s.iter()
+                    .filter(|(f, _)| f == "GetAsyncKeyState")
+                    .nth(1)
+                    .unwrap()
+                    .1
+            );
             let pads = slots(&b[..], |d: &str| d.starts_with("xinput"), "XInputGetState");
             assert_eq!(pads, [slot_of(&s, "XInputGetState")]);
             assert!(slots(&b[..], user32, "XInputGetState").is_empty());
-            assert!(slots(&b[..], user32, "GetAsyncKey").is_empty(), "whole names only");
+            assert!(
+                slots(&b[..], user32, "GetAsyncKey").is_empty(),
+                "whole names only"
+            );
         }
     }
 

@@ -15,9 +15,9 @@ use std::sync::OnceLock;
 use crate::actions::GameActions;
 use crate::catalog::{VEHICLES, WEAPONS};
 use crate::classes::{Class, class_of};
-use crate::peds::{self, PEDS, PINNED};
 use crate::knobs;
 use crate::model::{Backend, Id, Item, Kind, Page, Value};
+use crate::peds::{self, PEDS, PINNED};
 
 const PLAYER: usize = 0;
 const CHARACTER: usize = 1;
@@ -86,8 +86,12 @@ pub const MODEL_PREFIX: &str = "model.";
 pub const WEAPON_PREFIX: &str = "weapon.";
 
 /// VIper's times of day on the World page: label, hour.
-pub const TIMES: [(&str, &str, i32); 4] =
-    [("world.morning", "Morning", 8), ("world.noon", "Noon", 12), ("world.evening", "Evening", 19), ("world.night", "Night", 0)];
+pub const TIMES: [(&str, &str, i32); 4] = [
+    ("world.morning", "Morning", 8),
+    ("world.noon", "Noon", 12),
+    ("world.evening", "Evening", 19),
+    ("world.night", "Night", 0),
+];
 
 static EXTRA_MODELS: OnceLock<Vec<String>> = OnceLock::new();
 
@@ -128,7 +132,9 @@ fn vehicle_items<'a>(extra: impl Iterator<Item = &'a str>) -> Vec<Item> {
             Class::Aircraft { floats: false } => format!(
                 "Spawns a {label} ({model}) ahead of you, by the title's own vehicle spawn; on land only. Left and Right turn the page."
             ),
-            Class::Land => format!("Spawns a {label} ({model}) ahead of you, by the title's own vehicle spawn. Left and Right turn the page."),
+            Class::Land => format!(
+                "Spawns a {label} ({model}) ahead of you, by the title's own vehicle spawn. Left and Right turn the page."
+            ),
         });
         items.push(Item::new(id, label, help, Kind::Action));
         seen.push(model);
@@ -164,7 +170,9 @@ fn character_items() -> Vec<Item> {
     let mut seen = std::collections::HashSet::from([peds::JASON, peds::LUCIA, peds::MANDY]);
     for (name, hash) in PINNED {
         let id = leak(format!("ped.{hash:016x}"));
-        let help = leak(format!("Play as {name}. On foot only. Type to filter the list."));
+        let help = leak(format!(
+            "Play as {name}. On foot only. Type to filter the list."
+        ));
         items.push(Item::new(id, name, help, Kind::Action));
     }
     for ped in PEDS.iter().copied() {
@@ -172,7 +180,10 @@ fn character_items() -> Vec<Item> {
             continue;
         }
         let id = leak(format!("ped.{:016x}", ped.hash));
-        let help = leak(format!("{} ({}). On foot only. Type to filter the list.", ped.name, ped.model));
+        let help = leak(format!(
+            "{} ({}). On foot only. Type to filter the list.",
+            ped.name, ped.model
+        ));
         items.push(Item::new(id, ped.name, help, Kind::Action));
     }
     items
@@ -205,10 +216,19 @@ fn weapon_items() -> Vec<Item> {
     for w in WEAPONS {
         if w.group != last {
             last = w.group;
-            items.push(Item::header(leak(format!("hdr.weapon.{group}", group = w.group.to_ascii_lowercase().replace(' ', "_"))), w.group));
+            items.push(Item::header(
+                leak(format!(
+                    "hdr.weapon.{group}",
+                    group = w.group.to_ascii_lowercase().replace(' ', "_")
+                )),
+                w.group,
+            ));
         }
         let id = leak(format!("{WEAPON_PREFIX}{:08x}", w.hash));
-        let help = leak(format!("{}: carry it, with 250 rounds. Left and Right turn the page.", w.group));
+        let help = leak(format!(
+            "{}: carry it, with 250 rounds. Left and Right turn the page.",
+            w.group
+        ));
         items.push(Item::new(id, w.name, help, Kind::Action));
     }
     items
@@ -217,12 +237,37 @@ fn weapon_items() -> Vec<Item> {
 fn current_vehicle_items() -> Vec<Item> {
     vec![
         Item::header("hdr.vehicle.current", "Current vehicle").hide_when_searching(),
-        action("vehicle.repair", "Repair & clean", "Fixes the vehicle you're in.").hide_when_searching(),
-        action("vehicle.flip", "Flip upright", "Puts it back on its wheels.").hide_when_searching(),
+        action(
+            "vehicle.repair",
+            "Repair & clean",
+            "Fixes the vehicle you're in.",
+        )
+        .hide_when_searching(),
+        action(
+            "vehicle.flip",
+            "Flip upright",
+            "Puts it back on its wheels.",
+        )
+        .hide_when_searching(),
         action("vehicle.boost", "Boost", "Shoots it forward.").hide_when_searching(),
-        toggle("vehicle.god", "Invincible vehicle", "The vehicle you're in takes no damage.").hide_when_searching(),
-        toggle("vehicle.engine", "Engine", "Starts or stops the engine; a stopped engine stays off.").hide_when_searching(),
-        toggle("vehicle.power", "More power", "Half again the top speed and pull.").hide_when_searching(),
+        toggle(
+            "vehicle.god",
+            "Invincible vehicle",
+            "The vehicle you're in takes no damage.",
+        )
+        .hide_when_searching(),
+        toggle(
+            "vehicle.engine",
+            "Engine",
+            "Starts or stops the engine; a stopped engine stays off.",
+        )
+        .hide_when_searching(),
+        toggle(
+            "vehicle.power",
+            "More power",
+            "Half again the top speed and pull.",
+        )
+        .hide_when_searching(),
         Item::header("hdr.vehicle.spawn", "Spawn"),
     ]
 }
@@ -239,7 +284,15 @@ const fn page(id: Id, label: &'static str, help: &'static str, to: usize) -> Ite
 
 /// The pages; the first nine are the icon tabs.
 pub fn pages() -> Vec<Page> {
-    let mut pages = vec![Page { title: "", items: Vec::new(), searchable: false, tab: false}; PAGES];
+    let mut pages = vec![
+        Page {
+            title: "",
+            items: Vec::new(),
+            searchable: false,
+            tab: false
+        };
+        PAGES
+    ];
     let mark_tab = |p: &mut Page, title: &'static str, items: Vec<Item>, searchable: bool| {
         p.title = title;
         p.items = items;
@@ -250,17 +303,50 @@ pub fn pages() -> Vec<Page> {
         &mut pages[PLAYER],
         "Player",
         vec![
-            action("player.heal", "Heal", "Full health; gets you up if you're down."),
-            toggle("player.god", "Invincible", "You take no damage from anything. Hotkey Shift+F10 (VIper: F9)."),
-            toggle("player.ammo", "Infinite ammo", "No reloading, and ammo never runs out."),
-            toggle("player.stamina", "Infinite stamina", "Sprint and swim without tiring."),
+            action(
+                "player.heal",
+                "Heal",
+                "Full health; gets you up if you're down.",
+            ),
+            toggle(
+                "player.god",
+                "Invincible",
+                "You take no damage from anything. Hotkey Shift+F10 (VIper: F9).",
+            ),
+            toggle(
+                "player.ammo",
+                "Infinite ammo",
+                "No reloading, and ammo never runs out.",
+            ),
+            toggle(
+                "player.stamina",
+                "Infinite stamina",
+                "Sprint and swim without tiring.",
+            ),
             toggle("player.fast_run", "Fast run", "Sprint half again as fast."),
             toggle("player.proof_bullet", "Bulletproof", "Guns don't hurt you."),
             toggle("player.proof_fire", "Fireproof", "Fire doesn't hurt you."),
-            toggle("player.proof_explosion", "Explosion-proof", "Explosions don't hurt you."),
-            toggle("player.proof_fall", "No fall damage", "Falls don't hurt you."),
-            toggle("player.no_ragdoll", "No ragdoll", "You stay on your feet when hit."),
-            page("go.character", "Character", "Play as any ped in the game. Type to filter the list.", CHARACTER),
+            toggle(
+                "player.proof_explosion",
+                "Explosion-proof",
+                "Explosions don't hurt you.",
+            ),
+            toggle(
+                "player.proof_fall",
+                "No fall damage",
+                "Falls don't hurt you.",
+            ),
+            toggle(
+                "player.no_ragdoll",
+                "No ragdoll",
+                "You stay on your feet when hit.",
+            ),
+            page(
+                "go.character",
+                "Character",
+                "Play as any ped in the game. Type to filter the list.",
+                CHARACTER,
+            ),
             Item::new(
                 "player.relationship",
                 "Relationship status",
@@ -277,28 +363,78 @@ pub fn pages() -> Vec<Page> {
                 "player.wanted",
                 "Wanted level",
                 "Set the wanted level.",
-                Kind::Number { min: 0.0, max: 5.0, step: 1.0, decimals: 0, suffix: "" },
+                Kind::Number {
+                    min: 0.0,
+                    max: 5.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: "",
+                },
             ),
-            action("player.clear_wanted", "Clear wanted level", "Lose the police at once. Hotkey Shift+F5 (VIper: F7)."),
-            toggle("player.never_wanted", "Never wanted", "The police never come after you. Hotkey Shift+F6 (VIper: F8)."),
+            action(
+                "player.clear_wanted",
+                "Clear wanted level",
+                "Lose the police at once. Hotkey Shift+F5 (VIper: F7).",
+            ),
+            toggle(
+                "player.never_wanted",
+                "Never wanted",
+                "The police never come after you. Hotkey Shift+F6 (VIper: F8).",
+            ),
         ],
         false,
     );
-    pages[CHARACTER] = Page { title: "Character", items: character_items(), searchable: true, tab: true };
-    pages[WEAPONS_PAGE] = Page { title: "Weapons", items: weapon_items(), searchable: true, tab: true };
-    let extra = EXTRA_MODELS.get().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or_default();
+    pages[CHARACTER] = Page {
+        title: "Character",
+        items: character_items(),
+        searchable: true,
+        tab: true,
+    };
+    pages[WEAPONS_PAGE] = Page {
+        title: "Weapons",
+        items: weapon_items(),
+        searchable: true,
+        tab: true,
+    };
+    let extra = EXTRA_MODELS
+        .get()
+        .map(|v| v.iter().map(String::as_str).collect::<Vec<_>>())
+        .unwrap_or_default();
     let (land, boats, aircraft) = by_class(vehicle_items(extra.into_iter()));
     let mut vehicles = current_vehicle_items();
     vehicles.extend(land);
-    pages[VEHICLES_PAGE] = Page { title: "Vehicles", items: vehicles, searchable: true, tab: true };
-    pages[BOATS_PAGE] = Page { title: "Boats", items: boats, searchable: true, tab: true };
-    pages[AIRCRAFT_PAGE] = Page { title: "Aircraft", items: aircraft, searchable: true, tab: true };
+    pages[VEHICLES_PAGE] = Page {
+        title: "Vehicles",
+        items: vehicles,
+        searchable: true,
+        tab: true,
+    };
+    pages[BOATS_PAGE] = Page {
+        title: "Boats",
+        items: boats,
+        searchable: true,
+        tab: true,
+    };
+    pages[AIRCRAFT_PAGE] = Page {
+        title: "Aircraft",
+        items: aircraft,
+        searchable: true,
+        tab: true,
+    };
     pages[TELEPORT] = Page {
         title: "Teleport",
         items: vec![
-            action("world.waypoint", "Teleport to waypoint", "Takes you to the waypoint on your map."),
+            action(
+                "world.waypoint",
+                "Teleport to waypoint",
+                "Takes you to the waypoint on your map.",
+            ),
             action("teleport.save", "Save position", "Remember where you are."),
-            action("teleport.load", "Saved position", "Back to the remembered place."),
+            action(
+                "teleport.load",
+                "Saved position",
+                "Back to the remembered place.",
+            ),
             action("teleport.forward", "Forward 10 m", "A short hop forward."),
         ],
         searchable: false,
@@ -306,29 +442,88 @@ pub fn pages() -> Vec<Page> {
     };
     let mut world = Vec::new();
     for (id, label, hour) in TIMES {
-        world.push(action(id, label, leak(format!("The time of day to {hour}:00."))));
+        world.push(action(
+            id,
+            label,
+            leak(format!("The time of day to {hour}:00.")),
+        ));
     }
     world.extend([
         toggle("time.paused", "Freeze time", "The clock stands still."),
         page("go.weather", "Weather", "Pick the weather.", WEATHER),
         toggle("world.slow", "Slow motion", "Everything at 0.3 speed."),
-        action("world.clear_area", "Clear area", "Removes the traffic and people around you."),
-        action("world.skip_mission", "Skip mission", "Passes and skips the current story mission."),
-        toggle("world.skip_checkpoint", "Skip checkpoint on fail", "Always show Skip Checkpoint on the mission fail screen."),
-        action("world.skip_cutscene", "Skip cutscene", "Skips the current cutscene."),
-        page("go.time", "Time of day", "Any hour, an hour on or back, the PC's clock.", TIME),
-        action("world.inspect", "Inspect (F12)", "Writes what the trainer sees of you and the world to ghst-trainer.log."),
-        action("world.companion", "Spawn companion (F10)", "A person ahead of you, facing you."),
-        action("world.prop", "Spawn prop (F11)", "A prop on the ground ahead of you."),
-        action("world.look", "What am I looking at (Shift+F12)", "What lies straight ahead of you."),
+        action(
+            "world.clear_area",
+            "Clear area",
+            "Removes the traffic and people around you.",
+        ),
+        action(
+            "world.skip_mission",
+            "Skip mission",
+            "Passes and skips the current story mission.",
+        ),
+        toggle(
+            "world.skip_checkpoint",
+            "Skip checkpoint on fail",
+            "Always show Skip Checkpoint on the mission fail screen.",
+        ),
+        action(
+            "world.skip_cutscene",
+            "Skip cutscene",
+            "Skips the current cutscene.",
+        ),
+        page(
+            "go.time",
+            "Time of day",
+            "Any hour, an hour on or back, the PC's clock.",
+            TIME,
+        ),
+        action(
+            "world.inspect",
+            "Inspect (F12)",
+            "Writes what the trainer sees of you and the world to ghst-trainer.log.",
+        ),
+        action(
+            "world.companion",
+            "Spawn companion (F10)",
+            "A person ahead of you, facing you.",
+        ),
+        action(
+            "world.prop",
+            "Spawn prop (F11)",
+            "A prop on the ground ahead of you.",
+        ),
+        action(
+            "world.look",
+            "What am I looking at (Shift+F12)",
+            "What lies straight ahead of you.",
+        ),
     ]);
-    pages[WORLD] = Page { title: "World", items: world, searchable: false, tab: true };
+    pages[WORLD] = Page {
+        title: "World",
+        items: world,
+        searchable: false,
+        tab: true,
+    };
     pages[WEATHER] = Page {
         title: "Weather",
         items: vec![
-            Item::new("weather.type", "Weather", "Pick the weather; it stays until Natural.", Kind::Choice(&WEATHER_LABELS)),
-            action("weather.natural", "Natural", "The weather follows its own cycle again."),
-            toggle("weather.freeze", "Freeze weather", "The weather does not change."),
+            Item::new(
+                "weather.type",
+                "Weather",
+                "Pick the weather; it stays until Natural.",
+                Kind::Choice(&WEATHER_LABELS),
+            ),
+            action(
+                "weather.natural",
+                "Natural",
+                "The weather follows its own cycle again.",
+            ),
+            toggle(
+                "weather.freeze",
+                "Freeze weather",
+                "The weather does not change.",
+            ),
         ],
         searchable: false,
         tab: false,
@@ -340,11 +535,21 @@ pub fn pages() -> Vec<Page> {
                 "time.hour",
                 "Hour",
                 "Set the time of day. Not while the game is still loading.",
-                Kind::Number { min: 0.0, max: 23.0, step: 1.0, decimals: 0, suffix: ":00" },
+                Kind::Number {
+                    min: 0.0,
+                    max: 23.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: ":00",
+                },
             ),
             action("time.forward", "Hour forward", "One hour on."),
             action("time.back", "Hour back", "One hour back."),
-            toggle("time.system", "Sync with system", "The time of day follows the PC's clock."),
+            toggle(
+                "time.system",
+                "Sync with system",
+                "The time of day follows the PC's clock.",
+            ),
         ],
         searchable: false,
         tab: false,
@@ -356,7 +561,13 @@ pub fn pages() -> Vec<Page> {
                 "menu.scale",
                 "Menu size",
                 "The menu's size against the picture's height.",
-                Kind::Number { min: 0.6, max: 1.6, step: 0.05, decimals: 2, suffix: "x" },
+                Kind::Number {
+                    min: 0.6,
+                    max: 1.6,
+                    step: 0.05,
+                    decimals: 2,
+                    suffix: "x",
+                },
             ),
             Item::new(
                 "menu.side",
@@ -368,7 +579,13 @@ pub fn pages() -> Vec<Page> {
                 "menu.opacity",
                 "Panel opacity",
                 "How solid the glass panel is. 90% keeps text readable on a bright scene.",
-                Kind::Number { min: 80.0, max: 100.0, step: 5.0, decimals: 0, suffix: "%" },
+                Kind::Number {
+                    min: 80.0,
+                    max: 100.0,
+                    step: 5.0,
+                    decimals: 0,
+                    suffix: "%",
+                },
             ),
             Item::new(
                 "menu.motion",
@@ -381,7 +598,11 @@ pub fn pages() -> Vec<Page> {
                 "Allow mission script patches",
                 "Off by default. Skip mission and Skip checkpoint on fail patch story-script bytes and can clash with other mods.",
             ),
-            action("settings.hotkeys", "Hotkeys", "The keys in use (change them in ghst-trainer.ini beside the DLL)."),
+            action(
+                "settings.hotkeys",
+                "Hotkeys",
+                "The keys in use (change them in ghst-trainer.ini beside the DLL).",
+            ),
             action("settings.about", "About", "What this menu is."),
         ],
         searchable: false,
@@ -390,7 +611,6 @@ pub fn pages() -> Vec<Page> {
     let _ = TABS;
     pages
 }
-
 
 /// The backend: the menu's own settings, else the game actions.
 pub struct Leonida {
@@ -408,7 +628,13 @@ fn menus_own(id: Id) -> bool {
     id.starts_with("go.")
         || matches!(
             id,
-            "menu.scale" | "menu.side" | "menu.opacity" | "menu.motion" | "settings.mission_patches" | "settings.about" | "settings.hotkeys"
+            "menu.scale"
+                | "menu.side"
+                | "menu.opacity"
+                | "menu.motion"
+                | "settings.mission_patches"
+                | "settings.about"
+                | "settings.hotkeys"
         )
 }
 
@@ -416,9 +642,13 @@ impl Backend for Leonida {
     fn value(&self, id: Id) -> Value {
         match id {
             "menu.scale" => Value::Number(f64::from(knobs::MENU_SCALE.get())),
-            "menu.side" => Value::Index(knobs::MENU_SIDE.load(std::sync::atomic::Ordering::Relaxed) as usize),
+            "menu.side" => {
+                Value::Index(knobs::MENU_SIDE.load(std::sync::atomic::Ordering::Relaxed) as usize)
+            }
             "menu.opacity" => Value::Number((f64::from(knobs::MENU_OPACITY.get()) * 100.0).round()),
-            "menu.motion" => Value::Index(knobs::MENU_MOTION.load(std::sync::atomic::Ordering::Relaxed) as usize),
+            "menu.motion" => {
+                Value::Index(knobs::MENU_MOTION.load(std::sync::atomic::Ordering::Relaxed) as usize)
+            }
             "settings.mission_patches" => Value::Bool(crate::config::mission_patches()),
             "weapons.pickup" => Value::Index(usize::from(crate::config::weapon_pickups())),
             id if menus_own(id) => Value::None,
@@ -431,7 +661,10 @@ impl Backend for Leonida {
             ("menu.scale", Value::Number(v)) => knobs::MENU_SCALE.set(v as f32),
             ("menu.side", Value::Index(i)) => {
                 knobs::MENU_SIDE.store(u8::from(i != 0), std::sync::atomic::Ordering::Relaxed);
-                let _ = crate::config::write_setting("menu_side", if i != 0 { "left" } else { "right" });
+                let _ = crate::config::write_setting(
+                    "menu_side",
+                    if i != 0 { "left" } else { "right" },
+                );
             }
             ("menu.opacity", Value::Number(v)) => {
                 let v = (v / 100.0).clamp(0.80, 1.0) as f32;
@@ -444,15 +677,25 @@ impl Backend for Leonida {
                 let _ = crate::config::write_setting("motion", &word);
             }
             ("settings.mission_patches", Value::Bool(on)) => {
-                let saved = crate::config::set_mission_patches(on).err().map(|why| format!(" ({why}; this session only)")).unwrap_or_default();
+                let saved = crate::config::set_mission_patches(on)
+                    .err()
+                    .map(|why| format!(" ({why}; this session only)"))
+                    .unwrap_or_default();
                 return Ok(Some(if on {
-                    format!("Mission script patches ON: Skip mission and Skip checkpoint on fail can patch story-script bytes now; they can clash with other mods{saved}.")
+                    format!(
+                        "Mission script patches ON: Skip mission and Skip checkpoint on fail can patch story-script bytes now; they can clash with other mods{saved}."
+                    )
                 } else {
-                    format!("Mission script patches off: Skip mission and Skip checkpoint on fail are dimmed again{saved}.")
+                    format!(
+                        "Mission script patches off: Skip mission and Skip checkpoint on fail are dimmed again{saved}."
+                    )
                 }));
             }
             ("settings.hotkeys", _) => {
-                return Ok(Some(format!("F4 menu; {}.", crate::hotkeys::bindings().describe())));
+                return Ok(Some(format!(
+                    "F4 menu; {}.",
+                    crate::hotkeys::bindings().describe()
+                )));
             }
             ("settings.about", _) => {
                 return Ok(Some(format!(
@@ -466,7 +709,9 @@ impl Backend for Leonida {
                     crate::model::Value::Bool(on) => on,
                     _ => false,
                 };
-                return self.game.apply("weapons.pickup", crate::model::Value::Bool(on));
+                return self
+                    .game
+                    .apply("weapons.pickup", crate::model::Value::Bool(on));
             }
             (id, value) if !menus_own(id) => return self.game.apply(id, value),
             _ => {}
@@ -475,7 +720,11 @@ impl Backend for Leonida {
     }
 
     fn available(&self, id: Id) -> Result<(), String> {
-        if menus_own(id) { Ok(()) } else { self.game.available(id) }
+        if menus_own(id) {
+            Ok(())
+        } else {
+            self.game.available(id)
+        }
     }
 }
 
@@ -499,7 +748,20 @@ mod tests {
             }
         }
         let tabs: Vec<_> = pages.iter().filter(|p| p.tab).map(|p| p.title).collect();
-        assert_eq!(tabs, ["Player", "Character", "Weapons", "Vehicles", "Boats", "Aircraft", "Teleport", "World", "Settings"]);
+        assert_eq!(
+            tabs,
+            [
+                "Player",
+                "Character",
+                "Weapons",
+                "Vehicles",
+                "Boats",
+                "Aircraft",
+                "Teleport",
+                "World",
+                "Settings"
+            ]
+        );
         assert_eq!(pages.iter().filter(|p| p.tab).count(), TABS);
     }
 
@@ -527,7 +789,17 @@ mod tests {
         );
         let vehicles = labels(VEHICLES_PAGE);
         assert_eq!(vehicles[0], "Current vehicle");
-        assert_eq!(&vehicles[1..7], ["Repair & clean", "Flip upright", "Boost", "Invincible vehicle", "Engine", "More power"]);
+        assert_eq!(
+            &vehicles[1..7],
+            [
+                "Repair & clean",
+                "Flip upright",
+                "Boost",
+                "Invincible vehicle",
+                "Engine",
+                "More power"
+            ]
+        );
         assert_eq!(vehicles[7], "Spawn");
         assert_eq!(
             labels(WORLD)[..11],
@@ -545,9 +817,24 @@ mod tests {
                 "Skip cutscene"
             ]
         );
-        assert!(p[WEAPONS_PAGE].items.len() > 2 + WEAPONS.len(), "headers plus weapons");
-        assert_eq!(p[WEAPONS_PAGE].items.iter().filter(|i| !i.header).count(), 2 + WEAPONS.len());
-        assert_eq!(p[VEHICLES_PAGE].items.iter().filter(|i| i.id.starts_with(MODEL_PREFIX)).count() + p[BOATS_PAGE].items.len() + p[AIRCRAFT_PAGE].items.len(), crate::catalog::VEHICLES.len());
+        assert!(
+            p[WEAPONS_PAGE].items.len() > 2 + WEAPONS.len(),
+            "headers plus weapons"
+        );
+        assert_eq!(
+            p[WEAPONS_PAGE].items.iter().filter(|i| !i.header).count(),
+            2 + WEAPONS.len()
+        );
+        assert_eq!(
+            p[VEHICLES_PAGE]
+                .items
+                .iter()
+                .filter(|i| i.id.starts_with(MODEL_PREFIX))
+                .count()
+                + p[BOATS_PAGE].items.len()
+                + p[AIRCRAFT_PAGE].items.len(),
+            crate::catalog::VEHICLES.len()
+        );
     }
 
     #[test]
@@ -559,12 +846,22 @@ mod tests {
         assert_eq!(ped_hash(items[1].id), Some(peds::JASON));
         assert_eq!(items[2].label, "Lucia");
         assert_eq!(items[3].label, "Mandy");
-        assert_eq!(items.len(), 1 + PEDS.len(), "Yourself + every catalog ped, Jason/Lucia/Mandy not repeated");
+        assert_eq!(
+            items.len(),
+            1 + PEDS.len(),
+            "Yourself + every catalog ped, Jason/Lucia/Mandy not repeated"
+        );
         assert!(p[CHARACTER].searchable);
         assert!(p[VEHICLES_PAGE].searchable && p[WEAPONS_PAGE].searchable);
         assert!(!p[PLAYER].searchable);
         let hashes: Vec<_> = items.iter().filter_map(|i| ped_hash(i.id)).collect();
-        assert_eq!(hashes.len(), hashes.iter().collect::<std::collections::HashSet<_>>().len());
+        assert_eq!(
+            hashes.len(),
+            hashes
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+        );
     }
 
     #[test]
@@ -573,24 +870,59 @@ mod tests {
         let p = pages();
         assert_eq!(p[BOATS_PAGE].items.len(), BOATS.len());
         assert_eq!(p[AIRCRAFT_PAGE].items.len(), AIRCRAFT.len());
-        assert!(p[BOATS_PAGE].items.iter().any(|i| i.id == "model.dibnah" && i.label == "Calder Dibnah"));
-        assert!(p[BOATS_PAGE].items.iter().all(|i| i.help.contains("open water")));
-        assert!(p[AIRCRAFT_PAGE].items.iter().any(|i| i.id == "model.buzzard"));
-        assert!(!p[VEHICLES_PAGE].items.iter().any(|i| i.id == "model.dibnah" || i.id == "model.buzzard"));
-        assert!(p[VEHICLES_PAGE].items.iter().any(|i| i.id == "model.trailerboats1"));
+        assert!(
+            p[BOATS_PAGE]
+                .items
+                .iter()
+                .any(|i| i.id == "model.dibnah" && i.label == "Calder Dibnah")
+        );
+        assert!(
+            p[BOATS_PAGE]
+                .items
+                .iter()
+                .all(|i| i.help.contains("open water"))
+        );
+        assert!(
+            p[AIRCRAFT_PAGE]
+                .items
+                .iter()
+                .any(|i| i.id == "model.buzzard")
+        );
+        assert!(
+            !p[VEHICLES_PAGE]
+                .items
+                .iter()
+                .any(|i| i.id == "model.dibnah" || i.id == "model.buzzard")
+        );
+        assert!(
+            p[VEHICLES_PAGE]
+                .items
+                .iter()
+                .any(|i| i.id == "model.trailerboats1")
+        );
     }
 
     #[test]
     fn vehicle_and_weapon_rows_carry_what_the_title_needs() {
         let items = vehicle_items(["  Sanchez ", "mycar", "", "MYCAR"].into_iter());
         assert_eq!(items[0].id, "model.sanchez");
-        assert_eq!(items[0].label, "sanchez", "the user's own list shows its names");
+        assert_eq!(
+            items[0].label, "sanchez",
+            "the user's own list shows its names"
+        );
         assert_eq!(items[1].id, "model.mycar");
-        assert_eq!(items.iter().filter(|i| i.id == "model.sanchez").count(), 1, "no repeat from the built-in list");
+        assert_eq!(
+            items.iter().filter(|i| i.id == "model.sanchez").count(),
+            1,
+            "no repeat from the built-in list"
+        );
         assert_eq!(items.len(), VEHICLES.len() + 1);
         let airbus = items.iter().find(|i| i.id == "model.airbus").unwrap();
         assert_eq!(airbus.label, "Whiffler Airport Bus");
-        let duke = weapon_items().into_iter().find(|i| i.label == "Duke 1922").unwrap();
+        let duke = weapon_items()
+            .into_iter()
+            .find(|i| i.label == "Duke 1922")
+            .unwrap();
         assert_eq!(weapon_hash(duke.id), Some(0x6370_1876));
         assert_eq!(weapon_hash("weapon.zz"), None);
         assert_eq!(weapon_hash("model.x"), None);
@@ -619,8 +951,18 @@ mod tests {
         b.set("menu.scale", Value::Number(1.25)).unwrap();
         assert_eq!(b.value("menu.scale"), Value::Number(1.25));
         knobs::MENU_SCALE.set(1.0);
-        assert!(b.set("settings.about", Value::None).unwrap().unwrap().contains("F4"));
-        assert!(b.set("settings.hotkeys", Value::None).unwrap().unwrap().contains("Shift+F10 invincible"));
+        assert!(
+            b.set("settings.about", Value::None)
+                .unwrap()
+                .unwrap()
+                .contains("F4")
+        );
+        assert!(
+            b.set("settings.hotkeys", Value::None)
+                .unwrap()
+                .unwrap()
+                .contains("Shift+F10 invincible")
+        );
     }
 
     #[test]
@@ -629,11 +971,15 @@ mod tests {
         // dimmed whatever was picked (only the ini key worked).
         let _one = knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut b = Leonida::new(Box::new(NotYet));
-        let line = b.set("settings.mission_patches", Value::Bool(true)).unwrap().unwrap();
+        let line = b
+            .set("settings.mission_patches", Value::Bool(true))
+            .unwrap()
+            .unwrap();
         assert!(crate::config::mission_patches());
         assert_eq!(b.value("settings.mission_patches"), Value::Bool(true));
         assert!(line.contains("Skip mission"), "{line}");
-        b.set("settings.mission_patches", Value::Bool(false)).unwrap();
+        b.set("settings.mission_patches", Value::Bool(false))
+            .unwrap();
         assert!(!crate::config::mission_patches());
     }
 }

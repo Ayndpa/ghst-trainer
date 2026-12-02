@@ -20,9 +20,9 @@ use std::time::{Duration, Instant};
 
 use crate::actions::Player;
 use crate::font::FontSource;
+use crate::hotkeys::{Action, Hotkeys, VK_F1, YieldToVictory};
 use crate::input::{Held, Keys, Withheld};
 use crate::knobs;
-use crate::hotkeys::{Action, Hotkeys, VK_F1, YieldToVictory};
 use crate::model::{Backend as _, Input, Menu, Value, View};
 use crate::paint::{Anim, Fonts, Layers, paint_with};
 use crate::tree::{Leonida, pages};
@@ -73,7 +73,6 @@ pub fn withheld_pad() -> u16 {
     WITHHELD_PAD.load(Ordering::Relaxed)
 }
 
-
 #[cfg(windows)]
 /// Newly pressed typable keys, as [`Input::Type`]. Held keys do not repeat (Backspace already repeats as Back).
 #[cfg(windows)]
@@ -88,10 +87,44 @@ fn typable_pressed(state: &mut Typable, _now: Instant) -> Vec<Input> {
     let mut now = 0u64;
     // Space, 0-9, A-Z, minus: a compact scan, not a hook of other mods' keys.
     const KEYS_TO_READ: &[u8] = &[
-        crate::input::VK_SPACE, crate::input::VK_OEM_MINUS,
-        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39,
-        0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D,
-        0x4E, 0x4F, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A,
+        crate::input::VK_SPACE,
+        crate::input::VK_OEM_MINUS,
+        0x30,
+        0x31,
+        0x32,
+        0x33,
+        0x34,
+        0x35,
+        0x36,
+        0x37,
+        0x38,
+        0x39,
+        0x41,
+        0x42,
+        0x43,
+        0x44,
+        0x45,
+        0x46,
+        0x47,
+        0x48,
+        0x49,
+        0x4A,
+        0x4B,
+        0x4C,
+        0x4D,
+        0x4E,
+        0x4F,
+        0x50,
+        0x51,
+        0x52,
+        0x53,
+        0x54,
+        0x55,
+        0x56,
+        0x57,
+        0x58,
+        0x59,
+        0x5A,
     ];
     for (i, &vk) in KEYS_TO_READ.iter().enumerate() {
         let bit = 1u64 << i;
@@ -239,9 +272,16 @@ impl App {
         } else {
             Value::None
         };
-        let done = self.backend.available(item).and_then(|()| self.backend.set(item, value));
+        let done = self
+            .backend
+            .available(item)
+            .and_then(|()| self.backend.set(item, value));
         match done {
-            Ok(line) => format!("hotkey {}: {}", action.name, line.unwrap_or_else(|| "done".into())),
+            Ok(line) => format!(
+                "hotkey {}: {}",
+                action.name,
+                line.unwrap_or_else(|| "done".into())
+            ),
             Err(why) => format!("hotkey {}: not done: {why}", action.name),
         }
     }
@@ -283,7 +323,9 @@ impl App {
         let hl = view.highlight;
         let page = view.page;
         let scroll = view.scroll;
-        let jump = self.highlight_at.is_none_or(|(_, _, p, s)| p != page || s != scroll);
+        let jump = self
+            .highlight_at
+            .is_none_or(|(_, _, p, s)| p != page || s != scroll);
         match &self.highlight_at {
             Some((old, at, p, s)) if *old != hl && *p == page && *s == scroll && !motion.skip() => {
                 // Echo the old row; snap the new one.
@@ -308,10 +350,14 @@ impl App {
         }
         self.highlight_at = Some((hl, now, page, scroll));
         let footer = view.footer_progress.is_some();
-        let typed = self.typed_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(800));
+        let typed = self
+            .typed_at
+            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(800));
         let echo = self.weights.iter().any(|w| *w > 0.0 && *w < 1.0);
         let start = !view.ready;
-        let open = self.opened_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(220));
+        let open = self
+            .opened_at
+            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(220));
         footer || typed || echo || start || open || view.search.is_some()
     }
 
@@ -328,15 +374,22 @@ impl App {
         } else {
             self.weights = Anim::still(view.highlight, view.rows.len()).weights;
         }
-        let typed_ago = self.typed_at.map(|t| now.duration_since(t).as_secs_f32() * 1000.0).unwrap_or(10_000.0);
+        let typed_ago = self
+            .typed_at
+            .map(|t| now.duration_since(t).as_secs_f32() * 1000.0)
+            .unwrap_or(10_000.0);
         let caret_on = if typed_ago <= 600.0 {
             true
         } else {
-            let ms = now.duration_since(self.opened_at.unwrap_or(now)).as_millis();
+            let ms = now
+                .duration_since(self.opened_at.unwrap_or(now))
+                .as_millis();
             (ms / 530).is_multiple_of(2)
         };
         let pulse = {
-            let t = now.duration_since(self.opened_at.unwrap_or(now)).as_secs_f32();
+            let t = now
+                .duration_since(self.opened_at.unwrap_or(now))
+                .as_secs_f32();
             0.45 + 0.55 * (t * std::f32::consts::TAU / 1.2).sin().abs()
         };
         let (alpha, slide, slice) = if motion.skip() {
@@ -347,7 +400,11 @@ impl App {
             let e = 1.0 - (1.0 - t).powi(3);
             let st = (ms / 220.0).clamp(0.0, 1.0);
             let se = 1.0 - (1.0 - st).powi(3);
-            ((e * 255.0) as u8, ((1.0 - e) * 16.0 * view_scale(view)) as i32, 10.0 + (3.0 - 10.0) * se)
+            (
+                (e * 255.0) as u8,
+                ((1.0 - e) * 16.0 * view_scale(view)) as i32,
+                10.0 + (3.0 - 10.0) * se,
+            )
         } else {
             (255, 0, 3.0)
         };
@@ -410,7 +467,10 @@ fn run() {
             app.note_pad(true);
         } else if focused {
             // Keyboard activity is noted when a menu key is down.
-            if crate::input::KEYS.iter().any(|(vk, _)| crate::poll::down(*vk)) {
+            if crate::input::KEYS
+                .iter()
+                .any(|(vk, _)| crate::poll::down(*vk))
+            {
                 app.note_key();
             }
         }
@@ -433,7 +493,9 @@ fn run() {
             knobs::log("F1: GHST's menu closed for VIctory's F1 menu");
         }
         // Hotkeys: looked at with the game in front only, and never kept from it.
-        for action in hotkeys.step(bindings, |vk| focused && hot_keys.contains(&vk) && crate::poll::down(vk)) {
+        for action in hotkeys.step(bindings, |vk| {
+            focused && hot_keys.contains(&vk) && crate::poll::down(vk)
+        }) {
             let line = app.hotkey(action);
             knobs::log(&line);
             changed = true;
@@ -442,7 +504,9 @@ fn run() {
         SEARCHING.store(u16::from(app.menu.searching()), Ordering::Relaxed);
         // Closed: presents stop drawing at once. Opened: once its picture
         // is painted (below), so no present shows the one from last time.
-        let closing = app.closing_since.is_some_and(|t| t.elapsed() < Duration::from_millis(100));
+        let closing = app
+            .closing_since
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(100));
         if !open && is_open() && !closing {
             knobs::set_work(knobs::DRAW, false);
         }
@@ -501,7 +565,8 @@ mod tests {
         app.settle();
         let l = app.repaint(1.0).expect("preview paint");
         let rgb = l.over([12, 16, 20, 255]);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/ui-v0.3.1-preview.png");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../design/ui-v0.3.1-preview.png");
         crate::paint::write_png(&path, l.width, l.height, &rgb).expect("write preview png");
     }
 

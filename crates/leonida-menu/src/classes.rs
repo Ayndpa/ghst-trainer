@@ -69,7 +69,9 @@ pub fn class_of(model: &str) -> Class {
     if is(&BOATS) {
         Class::Boat
     } else if is(&AIRCRAFT) {
-        Class::Aircraft { floats: is(&FLOATS) }
+        Class::Aircraft {
+            floats: is(&FLOATS),
+        }
     } else {
         Class::Land
     }
@@ -84,7 +86,10 @@ mod tests {
     fn every_class_member_is_a_catalog_model_once() {
         let mut seen = std::collections::HashSet::new();
         for m in BOATS.iter().chain(AIRCRAFT.iter()) {
-            assert!(VEHICLES.iter().any(|(_, model)| model == m), "{m} is not in the catalog");
+            assert!(
+                VEHICLES.iter().any(|(_, model)| model == m),
+                "{m} is not in the catalog"
+            );
             assert!(seen.insert(*m), "{m} twice");
         }
         assert!(FLOATS.iter().all(|m| AIRCRAFT.contains(m)));
@@ -97,6 +102,10 @@ mod tests {
         assert_eq!(class_of("buzzard"), Class::Aircraft { floats: false });
         assert_eq!(class_of("dodo"), Class::Aircraft { floats: true });
         assert_eq!(class_of("sanchez"), Class::Land);
-        assert_eq!(class_of("trailerboats1"), Class::Land, "a boat trailer is a land vehicle");
+        assert_eq!(
+            class_of("trailerboats1"),
+            Class::Land,
+            "a boat trailer is a land vehicle"
+        );
     }
 }

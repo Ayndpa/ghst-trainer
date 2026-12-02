@@ -59,7 +59,15 @@ impl Item {
     }
 
     pub const fn header(id: Id, label: &'static str) -> Item {
-        Item { id, label, help: "", kind: Kind::Header, header: true, pinned: false, hide_when_searching: false }
+        Item {
+            id,
+            label,
+            help: "",
+            kind: Kind::Header,
+            header: true,
+            pinned: false,
+            hide_when_searching: false,
+        }
     }
 
     pub const fn pinned(mut self) -> Item {
@@ -148,9 +156,16 @@ pub enum Right {
     /// A number or an option, between `<` and `>` while selected.
     Value(String),
     /// A numeric slider (the value as a fraction of its range, tick count, and the text).
-    Slider { frac: f32, ticks: u32, text: String },
+    Slider {
+        frac: f32,
+        ticks: u32,
+        text: String,
+    },
     /// A short choice drawn as a segmented control.
-    Segment { opts: &'static [&'static str], index: usize },
+    Segment {
+        opts: &'static [&'static str],
+        index: usize,
+    },
 }
 
 /// One row as drawn.
@@ -264,13 +279,26 @@ impl Menu {
     /// page 0 is the only tab (unit tests).
     pub fn new(pages: Vec<Page>, visible: usize) -> Menu {
         assert!(!pages.is_empty(), "a menu has a first page");
-        let tabs = pages.iter().take_while(|p| p.tab).count().max(1).min(pages.len());
+        let tabs = pages
+            .iter()
+            .take_while(|p| p.tab)
+            .count()
+            .max(1)
+            .min(pages.len());
         let tab_at = (0..tabs)
-            .map(|page| Cursor { page, selected: 0, scroll: 0 })
+            .map(|page| Cursor {
+                page,
+                selected: 0,
+                scroll: 0,
+            })
             .collect();
         let mut m = Menu {
             pages,
-            stack: vec![Cursor { page: 0, selected: 0, scroll: 0 }],
+            stack: vec![Cursor {
+                page: 0,
+                selected: 0,
+                scroll: 0,
+            }],
             tab_at,
             tabs,
             open: false,
@@ -342,7 +370,11 @@ impl Menu {
 
     /// Shows `line` in the footer (an error stays 10 s and is not cleared by moving the cursor).
     pub fn show(&mut self, line: String, warns: bool) {
-        let kind = if warns { FooterKind::Error } else { FooterKind::Success };
+        let kind = if warns {
+            FooterKind::Error
+        } else {
+            FooterKind::Success
+        };
         self.message = Some((line, kind, std::time::Instant::now()));
     }
 
@@ -392,10 +424,7 @@ impl Menu {
 
     #[allow(dead_code)]
     fn first_selectable(&self) -> usize {
-        self.listed()
-            .iter()
-            .position(|i| !i.header)
-            .unwrap_or(0)
+        self.listed().iter().position(|i| !i.header).unwrap_or(0)
     }
 
     fn land_on_selectable(&mut self) {
@@ -406,7 +435,10 @@ impl Menu {
             c.scroll = 0;
             return;
         }
-        if listed.get(self.cursor().selected).is_some_and(|i| !i.header) {
+        if listed
+            .get(self.cursor().selected)
+            .is_some_and(|i| !i.header)
+        {
             self.scroll_to_selection();
             return;
         }
@@ -434,7 +466,11 @@ impl Menu {
     }
 
     fn save_tab(&mut self) {
-        let c = self.stack.first().copied().unwrap_or_else(|| *self.cursor());
+        let c = self
+            .stack
+            .first()
+            .copied()
+            .unwrap_or_else(|| *self.cursor());
         if c.page < self.tab_at.len() {
             self.tab_at[c.page] = c;
         }
@@ -447,19 +483,36 @@ impl Menu {
         }
         self.save_tab();
         self.filter.clear();
-        let at = self.tab_at.get(tab).copied().unwrap_or(Cursor { page: tab, selected: 0, scroll: 0 });
-        self.stack = vec![Cursor { page: tab, selected: at.selected, scroll: at.scroll }];
+        let at = self.tab_at.get(tab).copied().unwrap_or(Cursor {
+            page: tab,
+            selected: 0,
+            scroll: 0,
+        });
+        self.stack = vec![Cursor {
+            page: tab,
+            selected: at.selected,
+            scroll: at.scroll,
+        }];
         self.land_on_selectable();
         true
     }
 
     fn cycle_tab(&mut self, forward: bool) -> bool {
-        let now = self.stack.first().map(|c| c.page).unwrap_or(0).min(self.tabs.saturating_sub(1));
+        let now = self
+            .stack
+            .first()
+            .map(|c| c.page)
+            .unwrap_or(0)
+            .min(self.tabs.saturating_sub(1));
         let n = self.tabs;
         if n <= 1 {
             return false;
         }
-        let to = if forward { (now + 1) % n } else { (now + n - 1) % n };
+        let to = if forward {
+            (now + 1) % n
+        } else {
+            (now + n - 1) % n
+        };
         self.switch_tab(to)
     }
 
@@ -579,7 +632,9 @@ impl Menu {
                 if !self.page().searchable {
                     return false;
                 }
-                if self.filter.len() >= 32 || !(c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-')) {
+                if self.filter.len() >= 32
+                    || !(c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-'))
+                {
                     return false;
                 }
                 self.filter.push(c);
@@ -734,7 +789,11 @@ impl Menu {
             return false;
         }
         let c = self.cursor_mut();
-        let to = if forward { (c.selected + visible).min(count - 1) } else { c.selected.saturating_sub(visible) };
+        let to = if forward {
+            (c.selected + visible).min(count - 1)
+        } else {
+            c.selected.saturating_sub(visible)
+        };
         if to == c.selected {
             return false;
         }
@@ -775,7 +834,11 @@ impl Menu {
                     enabled,
                     group_header: item.header,
                     chip,
-                    match_ranges: if query.is_empty() { Vec::new() } else { match_ranges(item.label, query) },
+                    match_ranges: if query.is_empty() {
+                        Vec::new()
+                    } else {
+                        match_ranges(item.label, query)
+                    },
                 }
             })
             .collect();
@@ -820,7 +883,12 @@ impl Menu {
                 .filter(|i| !i.header && !i.pinned && !i.hide_when_searching)
                 .count();
             let shown = listed.iter().filter(|i| !i.pinned && !i.header).count();
-            Some(SearchView { query: self.filter.clone(), total, shown, noun })
+            Some(SearchView {
+                query: self.filter.clone(),
+                total,
+                shown,
+                noun,
+            })
         } else {
             None
         };
@@ -836,7 +904,10 @@ impl Menu {
             format!("{} / {}", c.selected + 1, count)
         };
         let crumb = if self.depth() > 0 {
-            self.stack.first().and_then(|root| self.pages.get(root.page)).map(|p| p.title.to_owned())
+            self.stack
+                .first()
+                .and_then(|root| self.pages.get(root.page))
+                .map(|p| p.title.to_owned())
         } else {
             None
         };
@@ -847,10 +918,18 @@ impl Menu {
         };
         let tabs = (0..self.tabs)
             .filter_map(|i| {
-                self.pages.get(i).map(|p| TabView { name: p.title, enabled: true })
+                self.pages.get(i).map(|p| TabView {
+                    name: p.title,
+                    enabled: true,
+                })
             })
             .collect();
-        let tab = self.stack.first().map(|c| c.page).unwrap_or(0).min(self.tabs.saturating_sub(1));
+        let tab = self
+            .stack
+            .first()
+            .map(|c| c.page)
+            .unwrap_or(0)
+            .min(self.tabs.saturating_sub(1));
         View {
             caption: page.title.to_owned(),
             crumb,
@@ -932,29 +1011,43 @@ fn right(item: &Item, value: Value) -> Right {
         (Kind::Toggle, _) => Right::Toggle(false),
         (
             Kind::Number {
-                min, max, decimals, suffix, ..
+                min,
+                max,
+                decimals,
+                suffix,
+                ..
             },
             Value::Number(v),
         ) => {
             let span = (*max - *min).abs().max(1e-9);
             let frac = ((v - *min) / span).clamp(0.0, 1.0) as f32;
-            let ticks = if span <= 10.0 && span.fract() == 0.0 { span as u32 } else { 0 };
+            let ticks = if span <= 10.0 && span.fract() == 0.0 {
+                span as u32
+            } else {
+                0
+            };
             Right::Slider {
                 frac,
                 ticks,
                 text: format!("{v:.prec$}{suffix}", prec = usize::from(*decimals)),
             }
         }
-        (Kind::Choice(options), Value::Index(i)) if is_segment(options) => {
-            Right::Segment { opts: options, index: i.min(options.len().saturating_sub(1)) }
-        }
+        (Kind::Choice(options), Value::Index(i)) if is_segment(options) => Right::Segment {
+            opts: options,
+            index: i.min(options.len().saturating_sub(1)),
+        },
         (Kind::Choice(options), Value::Index(i)) => {
             Right::Value(options.get(i).copied().unwrap_or("?").to_owned())
         }
-        (Kind::Number { .. }, _) => Right::Slider { frac: 0.0, ticks: 0, text: "--".into() },
-        (Kind::Choice(options), _) if is_segment(options) => {
-            Right::Segment { opts: options, index: 0 }
-        }
+        (Kind::Number { .. }, _) => Right::Slider {
+            frac: 0.0,
+            ticks: 0,
+            text: "--".into(),
+        },
+        (Kind::Choice(options), _) if is_segment(options) => Right::Segment {
+            opts: options,
+            index: 0,
+        },
         (Kind::Choice(options), _) => {
             Right::Value(options.first().copied().unwrap_or("--").to_owned())
         }
@@ -1020,12 +1113,18 @@ mod tests {
                 ),
                 Item::new("a", "Action", "acts", Kind::Action),
                 Item::new("xa", "Missing", "absent", Kind::Action),
-            ], searchable: false, tab: false};
+            ],
+            searchable: false,
+            tab: false,
+        };
         let sub = Page {
             title: "Sub",
             items: (0..12)
                 .map(|_| Item::new("s", "Row", "", Kind::Action))
-                .collect(), searchable: false, tab: false};
+                .collect(),
+            searchable: false,
+            tab: false,
+        };
         let mut m = Menu::new(vec![main, sub], 5);
         m.handle(Input::Toggle, &mut Fake::default());
         m
@@ -1037,7 +1136,10 @@ mod tests {
         let mut m = Menu::new(
             vec![Page {
                 title: "P",
-                items: vec![Item::new("t", "T", "", Kind::Toggle)], searchable: false, tab: false}],
+                items: vec![Item::new("t", "T", "", Kind::Toggle)],
+                searchable: false,
+                tab: false,
+            }],
             3,
         );
         assert!(!m.is_open());
@@ -1128,7 +1230,9 @@ mod tests {
         let (mut m, mut b) = (menu(), Fake::default());
         m.handle(Input::Down, &mut b);
         m.handle(Input::Down, &mut b);
-        assert!(matches!(m.view(&b).rows[2].right, Right::Slider { ref text, .. } if text == "1.0x"));
+        assert!(
+            matches!(m.view(&b).rows[2].right, Right::Slider { ref text, .. } if text == "1.0x")
+        );
         m.handle(Input::Right, &mut b);
         m.handle(Input::Right, &mut b);
         assert_eq!(b.value("n"), Value::Number(2.0));
@@ -1193,10 +1297,16 @@ mod tests {
         // Page 1 is volatile and now shorter: back to the first page.
         let main = Page {
             title: "Main",
-            items: vec![Item::new("sub", "Sub", "", Kind::Submenu(1))], searchable: false, tab: false};
+            items: vec![Item::new("sub", "Sub", "", Kind::Submenu(1))],
+            searchable: false,
+            tab: false,
+        };
         let sub = Page {
             title: "Sub",
-            items: vec![Item::new("s", "Row", "", Kind::Action)], searchable: false, tab: false};
+            items: vec![Item::new("s", "Row", "", Kind::Action)],
+            searchable: false,
+            tab: false,
+        };
         m.replace_pages(vec![main.clone(), sub.clone()], 1);
         assert_eq!((m.depth(), m.page().title), (0, "Main"));
         assert_eq!(m.selected().unwrap().id, "sub");
@@ -1207,7 +1317,10 @@ mod tests {
         // A page that is gone is popped whatever.
         let only = Page {
             title: "Only",
-            items: vec![], searchable: false, tab: false};
+            items: vec![],
+            searchable: false,
+            tab: false,
+        };
         m.replace_pages(vec![only], 5);
         assert_eq!((m.depth(), m.page().title), (0, "Only"));
         assert!(m.selected().is_none());
@@ -1236,7 +1349,15 @@ mod tests {
         assert_eq!(m.selected().unwrap().id, "xa");
         assert!(b.done.is_empty(), "nothing is done by a page turn");
         // A page that fits the screen does not turn.
-        let mut short = Menu::new(vec![Page { title: "P", items: vec![Item::new("a", "A", "", Kind::Action)], searchable: false, tab: false}], 5);
+        let mut short = Menu::new(
+            vec![Page {
+                title: "P",
+                items: vec![Item::new("a", "A", "", Kind::Action)],
+                searchable: false,
+                tab: false,
+            }],
+            5,
+        );
         short.handle(Input::Toggle, &mut b);
         assert!(!short.handle(Input::Right, &mut b) && !short.handle(Input::Left, &mut b));
         // The sub page has 12 rows and shows 5.
@@ -1258,7 +1379,6 @@ mod tests {
         assert!(b.done.is_empty());
     }
 
-
     #[test]
     fn a_searchable_page_filters_as_you_type_and_backspace_edits() {
         let page = Page {
@@ -1268,17 +1388,33 @@ mod tests {
                 Item::new("ped.bbbb", "Lucia", "l", Kind::Action),
                 Item::new("ped.cccc", "Mandy", "m", Kind::Action),
             ],
-            searchable: true, tab: false,
+            searchable: true,
+            tab: false,
         };
         let mut b = Fake::default();
         let mut m = Menu::new(vec![page], 11);
         m.handle(Input::Toggle, &mut b);
         assert_eq!(m.view(&b).rows.len(), 3);
-        assert_eq!(m.view(&b).search.as_ref().map(|s| s.query.as_str()), Some(""));
-        assert!(m.view(&b).search.is_some() && m.view(&b).search.as_ref().unwrap().query.is_empty());
+        assert_eq!(
+            m.view(&b).search.as_ref().map(|s| s.query.as_str()),
+            Some("")
+        );
+        assert!(
+            m.view(&b).search.is_some() && m.view(&b).search.as_ref().unwrap().query.is_empty()
+        );
         assert!(m.handle(Input::Type('j'), &mut b));
-        assert_eq!(m.view(&b).rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Jason"]);
-        assert_eq!(m.view(&b).search.as_ref().map(|s| s.query.as_str()), Some("j"));
+        assert_eq!(
+            m.view(&b)
+                .rows
+                .iter()
+                .map(|r| r.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Jason"]
+        );
+        assert_eq!(
+            m.view(&b).search.as_ref().map(|s| s.query.as_str()),
+            Some("j")
+        );
         assert!(m.handle(Input::Type('x'), &mut b));
         assert!(m.view(&b).rows.is_empty());
         assert!(m.handle(Input::Back, &mut b));
@@ -1289,6 +1425,9 @@ mod tests {
         m.handle(Input::Back, &mut b); // clears filter
         m.handle(Input::Back, &mut b); // closes
         assert!(!m.is_open());
-        assert!(!m.handle(Input::Type('j'), &mut b), "typing is ignored while closed");
+        assert!(
+            !m.handle(Input::Type('j'), &mut b),
+            "typing is ignored while closed"
+        );
     }
 }

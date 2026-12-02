@@ -27,7 +27,13 @@ pub const DEFAULT_AMMO: u32 = 250;
 
 /// F6's weapons when none are set (VIper has no default; these are its example's two and three more): Duke 1922,
 /// Wortham W-14, Kozlov KZ-59, Fortune & Son Moreland 850, Wortham W-10.
-pub const DEFAULT_LOADOUT: [u32; 5] = [0x6370_1876, 0x7708_0F3E, 0x5DD5_E66D, 0xF238_661C, 0x241C_85A2];
+pub const DEFAULT_LOADOUT: [u32; 5] = [
+    0x6370_1876,
+    0x7708_0F3E,
+    0x5DD5_E66D,
+    0xF238_661C,
+    0x241C_85A2,
+];
 
 /// F5's vehicle when none is set: one seen to spawn in the title (Mandy, run d179).
 pub const DEFAULT_VEHICLE: &str = "sanchez";
@@ -53,10 +59,21 @@ pub struct Config {
     pub prop: u64,
 }
 
-
 impl Default for Config {
     fn default() -> Config {
-        Config { keys: Bindings::default(), vehicle: DEFAULT_VEHICLE.into(), weapons: DEFAULT_LOADOUT.to_vec(), ammo: DEFAULT_AMMO, weapon_pickups: false, menu_side: 0, panel_opacity: 0.90, motion: 0, mission_patches: false, companion: 0, prop: 0 }
+        Config {
+            keys: Bindings::default(),
+            vehicle: DEFAULT_VEHICLE.into(),
+            weapons: DEFAULT_LOADOUT.to_vec(),
+            ammo: DEFAULT_AMMO,
+            weapon_pickups: false,
+            menu_side: 0,
+            panel_opacity: 0.90,
+            motion: 0,
+            mission_patches: false,
+            companion: 0,
+            prop: 0,
+        }
     }
 }
 
@@ -66,17 +83,24 @@ fn weapon(text: &str) -> Option<u32> {
     if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         return u32::from_str_radix(&hex.replace('_', ""), 16).ok();
     }
-    WEAPONS.iter().find(|w| w.name.eq_ignore_ascii_case(t)).map(|w| w.hash)
+    WEAPONS
+        .iter()
+        .find(|w| w.name.eq_ignore_ascii_case(t))
+        .map(|w| w.hash)
 }
 
 /// A vehicle by its model name, or by the name the game shows (any case): its model name.
 fn vehicle(text: &str) -> Option<String> {
     let t = text.trim();
-    if let Some((_, model)) = VEHICLES.iter().find(|(shown, model)| shown.eq_ignore_ascii_case(t) || model.eq_ignore_ascii_case(t)) {
+    if let Some((_, model)) = VEHICLES
+        .iter()
+        .find(|(shown, model)| shown.eq_ignore_ascii_case(t) || model.eq_ignore_ascii_case(t))
+    {
         return Some((*model).to_owned());
     }
     // A model the built-in list does not have: a plain model name is still tried.
-    (!t.is_empty() && t.len() <= 64 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).then(|| t.to_ascii_lowercase())
+    (!t.is_empty() && t.len() <= 64 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        .then(|| t.to_ascii_lowercase())
 }
 
 /// The settings in `text`, and a note for each line that was not used.
@@ -142,7 +166,9 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "full" => config.motion = 0,
                 "reduced" => config.motion = 1,
                 "off" => config.motion = 2,
-                _ => notes.push(format!("{at}: motion {value:?} is not full, reduced or off")),
+                _ => notes.push(format!(
+                    "{at}: motion {value:?} is not full, reduced or off"
+                )),
             },
             ("trainer", "mission_patches") => match parse_bool(value) {
                 Some(on) => config.mission_patches = on,
@@ -150,7 +176,9 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             },
             ("trainer", "companion") => match parse_model_hash(value) {
                 Some(h) => config.companion = h,
-                None => notes.push(format!("{at}: companion {value:?} is not a model hash or ped name")),
+                None => notes.push(format!(
+                    "{at}: companion {value:?} is not a model hash or ped name"
+                )),
             },
             ("trainer", "prop") => match parse_model_hash(value) {
                 Some(h) => config.prop = h,
@@ -179,7 +207,10 @@ fn parse_model_hash(value: &str) -> Option<u64> {
     if let Ok(n) = t.parse::<u64>() {
         return Some(n);
     }
-    crate::peds::PEDS.iter().find(|p| p.name.eq_ignore_ascii_case(t)).map(|p| p.hash)
+    crate::peds::PEDS
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(t))
+        .map(|p| p.hash)
 }
 
 static INI_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -207,20 +238,36 @@ pub fn mission_patches() -> bool {
 /// Sets the mission-script-patch opt-in and writes it into `ghst-trainer.ini`.
 pub fn set_mission_patches(on: bool) -> Result<(), String> {
     MISSION_PATCHES.store(on, Ordering::Relaxed);
-    let path = INI_PATH.get().ok_or("ghst-trainer.ini's path is not known yet")?;
-    write_key(path, "trainer", "mission_patches", if on { "yes" } else { "no" })
+    let path = INI_PATH
+        .get()
+        .ok_or("ghst-trainer.ini's path is not known yet")?;
+    write_key(
+        path,
+        "trainer",
+        "mission_patches",
+        if on { "yes" } else { "no" },
+    )
 }
 
 /// Sets the pickup toggle in memory and writes `weapon_pickups` into `ghst-trainer.ini` (creating or updating that line only).
 pub fn set_weapon_pickups(on: bool) -> Result<(), String> {
     WEAPON_PICKUPS.store(on, Ordering::Relaxed);
-    let path = INI_PATH.get().ok_or("ghst-trainer.ini's path is not known yet")?;
-    write_key(path, "trainer", "weapon_pickups", if on { "yes" } else { "no" })
+    let path = INI_PATH
+        .get()
+        .ok_or("ghst-trainer.ini's path is not known yet")?;
+    write_key(
+        path,
+        "trainer",
+        "weapon_pickups",
+        if on { "yes" } else { "no" },
+    )
 }
 
 /// Writes a `[trainer]` key beside the DLL (no-op until [`apply`] has the path).
 pub fn write_setting(key: &str, value: &str) -> Result<(), String> {
-    let path = INI_PATH.get().ok_or("ghst-trainer.ini's path is not known yet")?;
+    let path = INI_PATH
+        .get()
+        .ok_or("ghst-trainer.ini's path is not known yet")?;
     write_key(path, "trainer", key, value)
 }
 
@@ -245,7 +292,8 @@ fn write_key(path: &Path, section: &str, key: &str, value: &str) -> Result<(), S
             }
             in_section = name.trim().eq_ignore_ascii_case(&want);
             seen_section |= in_section;
-        } else if in_section && !replaced
+        } else if in_section
+            && !replaced
             && let Some((k, _)) = trimmed.split_once('=')
             && k.trim().eq_ignore_ascii_case(key)
         {
@@ -288,7 +336,10 @@ mod tests {
         assert_eq!(c, Config::default());
         assert!(notes.is_empty());
         for hash in DEFAULT_LOADOUT {
-            assert!(WEAPONS.iter().any(|w| w.hash == hash), "{hash:#x} is a listed weapon");
+            assert!(
+                WEAPONS.iter().any(|w| w.hash == hash),
+                "{hash:#x} is a listed weapon"
+            );
         }
         assert!(VEHICLES.iter().any(|(_, m)| *m == DEFAULT_VEHICLE));
     }
@@ -307,7 +358,11 @@ mod tests {
         let (c, notes) = parse(text);
         assert_eq!(c.keys.0[0], Some(Chord::shift(0x7A)));
         assert_eq!(c.keys.0[8], None);
-        assert_eq!(c.keys.0[2], Some(Chord::shift(0x74)), "F8 is VIctory's: kept");
+        assert_eq!(
+            c.keys.0[2],
+            Some(Chord::shift(0x74)),
+            "F8 is VIctory's: kept"
+        );
         assert_eq!(c.vehicle, "airgator");
         assert_eq!(c.weapons, [0x6370_1876, 0x7708_0F3E]);
         assert_eq!(c.ammo, 9999);
@@ -325,7 +380,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ghst-ini-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("ghst-trainer.ini");
-        std::fs::write(&path, "[trainer]\nvehicle = sanchez\nammo = 250\n# keep me\n").unwrap();
+        std::fs::write(
+            &path,
+            "[trainer]\nvehicle = sanchez\nammo = 250\n# keep me\n",
+        )
+        .unwrap();
         write_key(&path, "trainer", "weapon_pickups", "yes").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("vehicle = sanchez"));

@@ -28,7 +28,10 @@ const MODEL_NATIVES: [(&str, u64); 6] = [
     ("REQUEST_MODEL", REQUEST_MODEL),
     ("HAS_MODEL_LOADED", HAS_MODEL_LOADED),
     ("SET_PLAYER_MODEL", SET_PLAYER_MODEL),
-    ("SET_MODEL_AS_NO_LONGER_NEEDED", SET_MODEL_AS_NO_LONGER_NEEDED),
+    (
+        "SET_MODEL_AS_NO_LONGER_NEEDED",
+        SET_MODEL_AS_NO_LONGER_NEEDED,
+    ),
     ("GET_ENTITY_MODEL", GET_ENTITY_MODEL),
     ("IS_PED_IN_ANY_VEHICLE", IS_PED_IN_ANY_VEHICLE),
 ];
@@ -61,16 +64,21 @@ fn refresh_busy() {
 
 /// Why the Character rows cannot work in this run, if so.
 pub fn missing(game: &Game) -> Option<String> {
-    MODEL_NATIVES.iter().find(|(_, h)| game.natives.find(*h).is_none()).map(|(name, _)| {
-        format!("Not in this executable: the title's native {name} was not found.")
-    })
+    MODEL_NATIVES
+        .iter()
+        .find(|(_, h)| game.natives.find(*h).is_none())
+        .map(|(name, _)| {
+            format!("Not in this executable: the title's native {name} was not found.")
+        })
 }
 
 impl Game {
     fn player_handle(&self) -> Result<[u64; 2], String> {
         // SAFETY: on the title's thread, from the deferred call; PLAYER_PED_ID takes nothing.
         let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
-        (me[0] != 0 || me[1] != 0).then_some([me[0], me[1]]).ok_or_else(|| "there is no player".into())
+        (me[0] != 0 || me[1] != 0)
+            .then_some([me[0], me[1]])
+            .ok_or_else(|| "there is no player".into())
     }
 
     /// The player's current model hash.
@@ -81,7 +89,9 @@ impl Game {
         let me = self.player_handle()?;
         // SAFETY: forwarded; GET_ENTITY_MODEL takes the ped's two slots and returns one hash.
         let out = unsafe { self.native(GET_ENTITY_MODEL, &[me[0], me[1]]) }?;
-        (out[0] != 0).then_some(out[0]).ok_or_else(|| "the player's model did not read".into())
+        (out[0] != 0)
+            .then_some(out[0])
+            .ok_or_else(|| "the player's model did not read".into())
     }
 
     /// Whether the player is in a vehicle.
@@ -99,7 +109,11 @@ impl Game {
     ///
     /// # Safety
     /// On the title's thread, from the deferred call.
-    pub(super) unsafe fn start_character(&self, hash: Option<u64>, frame: u64) -> Result<String, String> {
+    pub(super) unsafe fn start_character(
+        &self,
+        hash: Option<u64>,
+        frame: u64,
+    ) -> Result<String, String> {
         if unsafe { self.in_a_vehicle() }? {
             return Err("Character not changed: get out of the vehicle first.".into());
         }
@@ -126,7 +140,10 @@ impl Game {
         // SAFETY: forwarded; start requesting this update.
         unsafe { self.keep_character(frame) }?;
         if pending().is_some() {
-            Ok(format!("character: requesting {} (waiting for the model to load)", name_of(want)))
+            Ok(format!(
+                "character: requesting {} (waiting for the model to load)",
+                name_of(want)
+            ))
         } else {
             Ok(format!("character: now {}", name_of(want)))
         }
@@ -137,7 +154,9 @@ impl Game {
     /// # Safety
     /// On the title's thread, from the deferred call.
     pub(super) unsafe fn keep_character(&self, frame: u64) -> Result<(), String> {
-        let Some(p) = pending().as_ref().map(|p| (p.hash, p.since)) else { return Ok(()) };
+        let Some(p) = pending().as_ref().map(|p| (p.hash, p.since)) else {
+            return Ok(());
+        };
         if unsafe { self.in_a_vehicle() }? {
             *pending() = None;
             refresh_busy();

@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use leonida_menu::config::Config;
 use leonida_menu::knobs;
 use leonida_menu::model::Value;
-use leonida_sites::engine::{self as eng, Engine, archetype, ped_params as pp, script_thread as st};
+use leonida_sites::engine::{
+    self as eng, Engine, archetype, ped_params as pp, script_thread as st,
+};
 
 use super::{Game, PLAYER_PED_ID, read_u32};
 use crate::log::line as log;
@@ -49,20 +51,24 @@ const CRIM_NATIVES: [(&str, u64); 4] = [
     ("SET_IRREDEEMABLE_STATE", SET_IRREDEEMABLE_STATE),
 ];
 const LOOK_NATIVES: [(&str, u64); 3] = [
-    ("START_SHAPE_TEST_LOS_PROBE_SYNC", START_SHAPE_TEST_LOS_PROBE_SYNC),
+    (
+        "START_SHAPE_TEST_LOS_PROBE_SYNC",
+        START_SHAPE_TEST_LOS_PROBE_SYNC,
+    ),
     ("GET_SHAPE_TEST_RESULT", GET_SHAPE_TEST_RESULT),
     ("GET_ENTITY_HEADING", GET_ENTITY_HEADING),
 ];
 const STREAM_NATIVES: [(&str, u64); 3] = [
     ("REQUEST_MODEL", REQUEST_MODEL),
     ("HAS_MODEL_LOADED", HAS_MODEL_LOADED),
-    ("SET_MODEL_AS_NO_LONGER_NEEDED", SET_MODEL_AS_NO_LONGER_NEEDED),
+    (
+        "SET_MODEL_AS_NO_LONGER_NEEDED",
+        SET_MODEL_AS_NO_LONGER_NEEDED,
+    ),
 ];
 
-const PROTAGONIST_CANDIDATES: [[u32; 2]; 2] = [
-    [0x072B_3FF4, 0x257E_5BAC],
-    [0xD058_819F, 0x2FE5_AF54],
-];
+const PROTAGONIST_CANDIDATES: [[u32; 2]; 2] =
+    [[0x072B_3FF4, 0x257E_5BAC], [0xD058_819F, 0x2FE5_AF54]];
 const TIER_NOT_FOUND: u32 = 6;
 
 const COMPANION_DISTANCE_M: f32 = 3.0;
@@ -78,13 +84,13 @@ const MOD_FAIL_UI: u32 = 0xBAB1_B2FB;
 const SKIP_MISSION_JCC_OFF: usize = 0x1FF47;
 const SKIP_MISSION_PAYLOAD_OFF: usize = 0x1FF4A;
 const SKIP_MISSION_ORIG_25: [u8; 25] = [
-    0xD7, 0x32, 0x94, 0x19, 0xB7, 0xB2, 0xC9, 0xC5, 0xF1, 0xB1, 0xB3, 0x11, 0x46, 0xB9, 0xD3, 0xC1, 0x20, 0xA6, 0x44,
-    0x1F, 0xCD, 0x45, 0xFC, 0x46, 0x99,
+    0xD7, 0x32, 0x94, 0x19, 0xB7, 0xB2, 0xC9, 0xC5, 0xF1, 0xB1, 0xB3, 0x11, 0x46, 0xB9, 0xD3, 0xC1,
+    0x20, 0xA6, 0x44, 0x1F, 0xCD, 0x45, 0xFC, 0x46, 0x99,
 ];
 const SKIP_MISSION_JCC_ARM: u8 = 0xE0;
 const SKIP_MISSION_PAYLOAD: [u8; 22] = [
-    0x19, 0xB7, 0x1A, 0x90, 0xDD, 0x0B, 0xF6, 0xC2, 0xD5, 0x0B, 0x5E, 0x67, 0xB1, 0xB3, 0x85, 0x1D, 0xA7, 0x7C, 0xC1,
-    0x69, 0x19, 0x65,
+    0x19, 0xB7, 0x1A, 0x90, 0xDD, 0x0B, 0xF6, 0xC2, 0xD5, 0x0B, 0x5E, 0x67, 0xB1, 0xB3, 0x85, 0x1D,
+    0xA7, 0x7C, 0xC1, 0x69, 0x19, 0x65,
 ];
 
 struct BytePatch {
@@ -99,14 +105,19 @@ const SKIP_PATCHES: &[BytePatch] = &[
     BytePatch {
         module: MOD_CONTROLLER,
         off: 0x18CA3,
-        ctx: &[0x57, 0x14, 0x47, 0xFE, 0xDD, 0x0B, 0xE5, 0xD3, 0x20, 0xA6, 0x30, 0x9F, 0xAE, 0xE0, 0x35],
+        ctx: &[
+            0x57, 0x14, 0x47, 0xFE, 0xDD, 0x0B, 0xE5, 0xD3, 0x20, 0xA6, 0x30, 0x9F, 0xAE, 0xE0,
+            0x35,
+        ],
         at: 8,
         new: &[0x20, 0xA6, 0xE0],
     },
     BytePatch {
         module: MOD_FAIL_UI,
         off: 0x2CB4,
-        ctx: &[0xAB, 0x9D, 0x4F, 0xBC, 0x59, 0xC6, 0xAD, 0x00, 0x57, 0x14, 0xA0, 0x87, 0x39, 0xA0],
+        ctx: &[
+            0xAB, 0x9D, 0x4F, 0xBC, 0x59, 0xC6, 0xAD, 0x00, 0x57, 0x14, 0xA0, 0x87, 0x39, 0xA0,
+        ],
         at: 8,
         new: &[0xDD, 0x0B],
     },
@@ -163,7 +174,9 @@ pub fn busy() -> bool {
 
 pub fn keep_due(frame: u64) -> bool {
     busy()
-        || ((REL_PIN.load(Ordering::Relaxed) != 0 || CRIM_PIN.load(Ordering::Relaxed) != 0 || SKIP_CP.load(Ordering::Relaxed))
+        || ((REL_PIN.load(Ordering::Relaxed) != 0
+            || CRIM_PIN.load(Ordering::Relaxed) != 0
+            || SKIP_CP.load(Ordering::Relaxed))
             && frame >= KEPT_AT.load(Ordering::Relaxed) + KEEP_EVERY)
 }
 
@@ -176,15 +189,17 @@ fn refresh_busy() {
 }
 
 fn missing_natives(game: &Game, list: &[(&str, u64)]) -> Option<String> {
-    list.iter().find(|(_, h)| game.natives.find(*h).is_none()).map(|(name, _)| {
-        format!("Not in this executable: the title's native {name} was not found.")
-    })
+    list.iter()
+        .find(|(_, h)| game.natives.find(*h).is_none())
+        .map(|(name, _)| {
+            format!("Not in this executable: the title's native {name} was not found.")
+        })
 }
 
 fn missing_sites(game: &Game, sites: &[Engine]) -> Option<String> {
-    game.engine.first_missing(sites).map(|name| {
-        format!("Not in this executable: VIper's {name} site was not found.")
-    })
+    game.engine
+        .first_missing(sites)
+        .map(|name| format!("Not in this executable: VIper's {name} site was not found."))
 }
 
 fn patches_off() -> String {
@@ -284,7 +299,10 @@ fn plausible(p: usize) -> bool {
 }
 
 fn vec3_slots(v: [f32; 3]) -> [u64; 2] {
-    [u64::from(v[0].to_bits()) | (u64::from(v[1].to_bits()) << 32), u64::from(v[2].to_bits())]
+    [
+        u64::from(v[0].to_bits()) | (u64::from(v[1].to_bits()) << 32),
+        u64::from(v[2].to_bits()),
+    ]
 }
 
 fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -300,7 +318,9 @@ impl Game {
     fn local_ped(&self) -> Result<usize, String> {
         let at = self.eng(Engine::LocalPlayerPed)?;
         let ped = mem::read_u64(at).unwrap_or(0) as usize;
-        plausible(ped).then_some(ped).ok_or_else(|| "there is no player".into())
+        plausible(ped)
+            .then_some(ped)
+            .ok_or_else(|| "there is no player".into())
     }
 
     fn entity_id(&self, ent: usize) -> Option<u32> {
@@ -323,15 +343,24 @@ impl Game {
     }
 
     fn ahead_of(&self, ent: usize, metres: f32) -> Result<[f32; 3], String> {
-        let at = self.position_of(ent).ok_or("the player's position did not read")?;
-        let h = self.heading_of(ent).ok_or("the player's heading did not read")?;
+        let at = self
+            .position_of(ent)
+            .ok_or("the player's position did not read")?;
+        let h = self
+            .heading_of(ent)
+            .ok_or("the player's heading did not read")?;
         Ok(add(at, [-(h.sin()) * metres, h.cos() * metres, 0.0]))
     }
 
     fn pool_ptr(&self, site: Engine) -> Result<usize, String> {
         let g = self.eng(site)?;
         let p = mem::read_u64(g).unwrap_or(0) as usize;
-        plausible(p).then_some(p).ok_or_else(|| format!("{} pool is not there", eng::ENGINE_SITES[site as usize].viper))
+        plausible(p).then_some(p).ok_or_else(|| {
+            format!(
+                "{} pool is not there",
+                eng::ENGINE_SITES[site as usize].viper
+            )
+        })
     }
 
     fn pool_live(&self, site: Engine) -> Result<Vec<usize>, String> {
@@ -346,7 +375,9 @@ impl Game {
         }
         let mut out = Vec::new();
         for i in 0..cap {
-            let Some(f) = read_u32(flags + 4 * i) else { continue };
+            let Some(f) = read_u32(flags + 4 * i) else {
+                continue;
+            };
             if mask & !f == 0 {
                 out.push(storage + stride * i);
             }
@@ -358,26 +389,37 @@ impl Game {
         let at = self.eng(Engine::GetArchetypeFromHash)?;
         let mut id = archetype::INVALID_MODEL_ID;
         // SAFETY: the game's function at a site checked by its bytes.
-        let arch = unsafe {
-            std::mem::transmute::<usize, unsafe extern "win64" fn(u64, *mut u32, u8) -> usize>(at)(hash, &raw mut id, 0)
-        };
+        let arch =
+            unsafe {
+                std::mem::transmute::<usize, unsafe extern "win64" fn(u64, *mut u32, u8) -> usize>(
+                    at,
+                )(hash, &raw mut id, 0)
+            };
         if arch == 0 || id & archetype::INVALID_MODEL_ID == archetype::INVALID_MODEL_ID {
             return Err("unknown model".into());
         }
-        let kind = mem::read_vec(arch + archetype::MODEL_TYPE, 1).map(|b| b[0] & archetype::MODEL_TYPE_MASK).unwrap_or(0);
+        let kind = mem::read_vec(arch + archetype::MODEL_TYPE, 1)
+            .map(|b| b[0] & archetype::MODEL_TYPE_MASK)
+            .unwrap_or(0);
         Ok((id, kind))
     }
 
     fn model_id_loaded(&self, id: u32) -> Result<bool, String> {
         let at = self.eng(Engine::HasModelLoaded)?;
         // SAFETY: the game's function at a site checked by its bytes.
-        let loaded = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(u32) -> u8>(at)(id) };
+        let loaded =
+            unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(u32) -> u8>(at)(id) };
         Ok(loaded != 0)
     }
 
     /// # Safety
     /// On the title's thread, from the deferred call.
-    pub(super) unsafe fn do_extra(&self, extra: Extra, value: Value, frame: u64) -> Result<String, String> {
+    pub(super) unsafe fn do_extra(
+        &self,
+        extra: Extra,
+        value: Value,
+        frame: u64,
+    ) -> Result<String, String> {
         if let Some(why) = missing(self, extra) {
             return Err(why);
         }
@@ -499,7 +541,9 @@ impl Game {
         Ok(unsafe { self.native(GET_TEMPERAMENT_TIER, &[u64::from(char_hash)]) }?[0] as u32)
     }
     fn get_score(&self, char_hash: u32) -> Result<f32, String> {
-        Ok(f32::from_bits(unsafe { self.native(GET_TEMPERAMENT_SCORE, &[u64::from(char_hash)]) }?[0] as u32))
+        Ok(f32::from_bits(
+            unsafe { self.native(GET_TEMPERAMENT_SCORE, &[u64::from(char_hash)]) }?[0] as u32,
+        ))
     }
     fn set_score(&self, char_hash: u32, score: f32) -> Result<(), String> {
         let args = [u64::from(char_hash), u64::from(score.to_bits())];
@@ -507,7 +551,12 @@ impl Game {
         Ok(())
     }
     fn set_irredeemable(&self, char_hash: u32, state: i32) -> Result<(), String> {
-        unsafe { self.native(SET_IRREDEEMABLE_STATE, &[u64::from(char_hash), state as u32 as u64]) }?;
+        unsafe {
+            self.native(
+                SET_IRREDEEMABLE_STATE,
+                &[u64::from(char_hash), state as u32 as u64],
+            )
+        }?;
         Ok(())
     }
 
@@ -607,13 +656,17 @@ impl Game {
             Ok(at) => at,
             Err(_) => return false,
         };
-        let owner = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize) -> usize>(at)(ent) };
+        let owner = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize) -> usize>(at)(ent)
+        };
         owner == 0
     }
 
     unsafe fn clear_area(&self) -> Result<String, String> {
         let player = self.local_ped()?;
-        let center = self.position_of(player).ok_or("the player's position did not read")?;
+        let center = self
+            .position_of(player)
+            .ok_or("the player's position did not read")?;
         let keep = self.player_vehicle_ptr().unwrap_or(0);
         let r2 = CLEAR_RADIUS * CLEAR_RADIUS;
         let near = |e: usize| {
@@ -622,14 +675,27 @@ impl Game {
                 dx * dx + dy * dy + dz * dz <= r2
             })
         };
-        let delete_vehicle = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize, u32)>(self.eng(Engine::VehicleDelete)?) };
-        let occupied = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(u32) -> bool>(self.eng(Engine::VehicleNonrandomOccupant)?) };
-        let deletable = unsafe {
-            std::mem::transmute::<usize, unsafe extern "win64" fn(usize, u8, u8, u8, u8, u8, u8) -> bool>(
-                self.eng(Engine::PedCanBeDeleted)?,
+        let delete_vehicle = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize, u32)>(
+                self.eng(Engine::VehicleDelete)?,
             )
         };
-        let delete_ped = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize, u8)>(self.eng(Engine::PedDelete)?) };
+        let occupied = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(u32) -> bool>(
+                self.eng(Engine::VehicleNonrandomOccupant)?,
+            )
+        };
+        let deletable = unsafe {
+            std::mem::transmute::<
+                usize,
+                unsafe extern "win64" fn(usize, u8, u8, u8, u8, u8, u8) -> bool,
+            >(self.eng(Engine::PedCanBeDeleted)?)
+        };
+        let delete_ped = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize, u8)>(
+                self.eng(Engine::PedDelete)?,
+            )
+        };
         const MAX_VEHICLES: u32 = 30;
         const MAX_PEDS: u32 = 10;
         let (mut vehicles, mut peds) = (0u32, 0u32);
@@ -637,7 +703,9 @@ impl Game {
             if vehicles >= MAX_VEHICLES {
                 break;
             }
-            let Some(id) = self.entity_id(v) else { continue };
+            let Some(id) = self.entity_id(v) else {
+                continue;
+            };
             if v != keep && near(v) && unsafe { self.is_ambient(v) } && !unsafe { occupied(id) } {
                 unsafe { delete_vehicle(v, 0) };
                 vehicles += 1;
@@ -647,12 +715,18 @@ impl Game {
             if peds >= MAX_PEDS {
                 break;
             }
-            if p != player && near(p) && unsafe { self.is_ambient(p) } && unsafe { deletable(p, 0, 0, 0, 0, 0, 0) } {
+            if p != player
+                && near(p)
+                && unsafe { self.is_ambient(p) }
+                && unsafe { deletable(p, 0, 0, 0, 0, 0, 0) }
+            {
                 unsafe { delete_ped(p, 0) };
                 peds += 1;
             }
         }
-        let line = format!("clear area: removed {vehicles} vehicles and {peds} people (ambient only, within {CLEAR_RADIUS:.0} m)");
+        let line = format!(
+            "clear area: removed {vehicles} vehicles and {peds} people (ambient only, within {CLEAR_RADIUS:.0} m)"
+        );
         knobs::notify(&line, false);
         log(&line);
         Ok(line)
@@ -661,7 +735,9 @@ impl Game {
     fn player_vehicle_ptr(&self) -> Option<usize> {
         let ped = self.local_ped().ok()?;
         let get = self.eng(Engine::PedComponent51).ok()?;
-        let comp = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize) -> usize>(get)(ped) };
+        let comp = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize) -> usize>(get)(ped)
+        };
         if !plausible(comp) {
             return None;
         }
@@ -672,7 +748,9 @@ impl Game {
         }
         let id = read_u32(info + eng::VEHICLE_INFO_VEHICLE_ID)?;
         let from = self.eng(Engine::VehicleFromId).ok()?;
-        let v = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(u32) -> usize>(from)(id) };
+        let v = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(u32) -> usize>(from)(id)
+        };
         plausible(v).then_some(v)
     }
 }
@@ -684,7 +762,11 @@ impl Game {
             return Err("there is no player".into());
         }
         let ped = self.local_ped()?;
-        let eye = add(self.position_of(ped).ok_or("the player's position did not read")?, [0.0, 0.0, 0.6]);
+        let eye = add(
+            self.position_of(ped)
+                .ok_or("the player's position did not read")?,
+            [0.0, 0.0, 0.6],
+        );
         let ahead = add(self.ahead_of(ped, LOOK_DISTANCE_M)?, [0.0, 0.0, 0.6]);
         let mut args = Vec::new();
         args.extend(vec3_slots(eye));
@@ -718,7 +800,10 @@ impl Game {
             if ent[0] == 0 && ent[1] == 0 {
                 format!("The world (ground or a building) at {d:.1} m")
             } else {
-                let model = unsafe { self.native(GET_ENTITY_MODEL, &ent) }.ok().map(|r| r[0]).unwrap_or(0);
+                let model = unsafe { self.native(GET_ENTITY_MODEL, &ent) }
+                    .ok()
+                    .map(|r| r[0])
+                    .unwrap_or(0);
                 if model != 0 {
                     format!("Entity {model:#x} at {d:.1} m")
                 } else {
@@ -741,11 +826,17 @@ impl Game {
             Extra::Prop => return unsafe { self.spawn_prop() },
             _ => return Err("not a spawn".into()),
         };
-        *pending() = Some(PendingSpawn { kind, hash, since: frame });
+        *pending() = Some(PendingSpawn {
+            kind,
+            hash,
+            since: frame,
+        });
         refresh_busy();
         unsafe { self.keep_companion(frame) }?;
         if pending().is_some() {
-            Ok(format!("companion: requesting model {hash:#x} (waiting for it to load)"))
+            Ok(format!(
+                "companion: requesting model {hash:#x} (waiting for it to load)"
+            ))
         } else {
             Ok("companion: spawned".into())
         }
@@ -763,16 +854,26 @@ impl Game {
             }
         }
         let h = self.model_of(me);
-        (h != 0).then_some(h).ok_or_else(|| "no companion model (set companion in ghst-trainer.ini, or stand near a ped)".into())
+        (h != 0).then_some(h).ok_or_else(|| {
+            "no companion model (set companion in ghst-trainer.ini, or stand near a ped)".into()
+        })
     }
 
-    fn nearest_of(&self, pool: Engine, at: [f32; 3], radius: f32, skip: Option<usize>) -> Option<usize> {
+    fn nearest_of(
+        &self,
+        pool: Engine,
+        at: [f32; 3],
+        radius: f32,
+        skip: Option<usize>,
+    ) -> Option<usize> {
         let mut best = None;
         for e in self.pool_live(pool).ok()? {
             if skip == Some(e) {
                 continue;
             }
-            let Some(p) = self.position_of(e) else { continue };
+            let Some(p) = self.position_of(e) else {
+                continue;
+            };
             let d = dist(p, at);
             if d <= radius && best.is_none_or(|(_, bd)| d < bd) {
                 best = Some((e, d));
@@ -782,7 +883,9 @@ impl Game {
     }
 
     unsafe fn keep_companion(&self, frame: u64) -> Result<(), String> {
-        let Some(p) = pending().as_ref().map(|p| (p.kind, p.hash, p.since)) else { return Ok(()) };
+        let Some(p) = pending().as_ref().map(|p| (p.kind, p.hash, p.since)) else {
+            return Ok(());
+        };
         unsafe { self.native(REQUEST_MODEL, &[p.1, 1]) }?;
         let loaded = unsafe { self.native(HAS_MODEL_LOADED, &[p.1]) }?[0] & 0xFF != 0;
         if !loaded {
@@ -790,7 +893,10 @@ impl Game {
                 *pending() = None;
                 refresh_busy();
                 let _ = unsafe { self.native(SET_MODEL_AS_NO_LONGER_NEEDED, &[p.1]) };
-                let why = format!("Companion not spawned: model {:#x} did not load in {MODEL_WAIT} updates (about 5 s).", p.1);
+                let why = format!(
+                    "Companion not spawned: model {:#x} did not load in {MODEL_WAIT} updates (about 5 s).",
+                    p.1
+                );
                 knobs::notify(&why, true);
                 return Err(why);
             }
@@ -823,9 +929,15 @@ impl Game {
         }
         let me = self.local_ped()?;
         let at = self.ahead_of(me, COMPANION_DISTANCE_M)?;
-        let heading = self.heading_of(me).ok_or("the player's heading did not read")? + std::f32::consts::PI;
+        let heading = self
+            .heading_of(me)
+            .ok_or("the player's heading did not read")?
+            + std::f32::consts::PI;
         let ptr = unsafe { self.create_ped(id, at, heading)? };
-        Ok(format!("spawned ped {hash:#x} at ({:.1}, {:.1}, {:.1}) ptr {ptr:#x}", at[0], at[1], at[2]))
+        Ok(format!(
+            "spawned ped {hash:#x} at ({:.1}, {:.1}, {:.1}) ptr {ptr:#x}",
+            at[0], at[1], at[2]
+        ))
     }
 
     unsafe fn spawn_prop(&self) -> Result<String, String> {
@@ -834,7 +946,9 @@ impl Game {
         let hash = if let h @ 1.. = PROP.load(Ordering::Relaxed) {
             h
         } else {
-            let near = self.nearest_prop(at, COPY_RADIUS_M).ok_or("no prop nearby to copy (set prop in ghst-trainer.ini, or stand near a prop)")?;
+            let near = self.nearest_prop(at, COPY_RADIUS_M).ok_or(
+                "no prop nearby to copy (set prop in ghst-trainer.ini, or stand near a prop)",
+            )?;
             let h = self.model_of(near);
             if h == 0 {
                 return Err("the nearby prop's model did not read".into());
@@ -846,11 +960,18 @@ impl Game {
         {
             return Err("prop: that model is a ped or a vehicle".into());
         }
-        let heading = self.heading_of(me).ok_or("the player's heading did not read")?;
-        let z = unsafe { self.ground_z([at[0], at[1], at[2] + 2.0]) }.or_else(|| unsafe { self.terrain(at[0], at[1]) }).unwrap_or(at[2]);
+        let heading = self
+            .heading_of(me)
+            .ok_or("the player's heading did not read")?;
+        let z = unsafe { self.ground_z([at[0], at[1], at[2] + 2.0]) }
+            .or_else(|| unsafe { self.terrain(at[0], at[1]) })
+            .unwrap_or(at[2]);
         let at = [at[0], at[1], z];
         let ptr = unsafe { self.create_object(hash, at, heading)? };
-        let line = format!("spawned object {hash:#x} at ({:.1}, {:.1}, {:.1}) ptr {ptr:#x}", at[0], at[1], at[2]);
+        let line = format!(
+            "spawned object {hash:#x} at ({:.1}, {:.1}, {:.1}) ptr {ptr:#x}",
+            at[0], at[1], at[2]
+        );
         knobs::notify("Prop placed", false);
         log(&line);
         Ok(line)
@@ -867,7 +988,9 @@ impl Game {
             if drawable == 0 {
                 continue;
             }
-            let Some(p) = self.position_of(e) else { continue };
+            let Some(p) = self.position_of(e) else {
+                continue;
+            };
             let d = dist(p, at);
             if d <= radius && best.is_none_or(|(_, bd)| d < bd) {
                 best = Some((e, d));
@@ -876,17 +999,41 @@ impl Game {
         best.map(|(e, _)| e)
     }
 
-    unsafe fn create_ped(&self, model_id: u32, at: [f32; 3], heading: f32) -> Result<usize, String> {
+    unsafe fn create_ped(
+        &self,
+        model_id: u32,
+        at: [f32; 3],
+        heading: f32,
+    ) -> Result<usize, String> {
         if !at.iter().all(|c| c.is_finite()) || !heading.is_finite() {
             return Err("position and heading must be finite".into());
         }
-        let init = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(*mut u8, *const u32, *const [f32; 16])>(self.eng(Engine::PedParamsInit)?) };
-        let create = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(*mut u8) -> usize>(self.eng(Engine::CreatePedFromParams)?) };
-        let post = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize, i32, u8)>(self.eng(Engine::PedPostCreate)?) };
-        let release_ref = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize, usize)>(self.eng(Engine::StreamingRefRelease)?) };
+        let init = unsafe {
+            std::mem::transmute::<
+                usize,
+                unsafe extern "win64" fn(*mut u8, *const u32, *const [f32; 16]),
+            >(self.eng(Engine::PedParamsInit)?)
+        };
+        let create = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(*mut u8) -> usize>(
+                self.eng(Engine::CreatePedFromParams)?,
+            )
+        };
+        let post = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize, i32, u8)>(
+                self.eng(Engine::PedPostCreate)?,
+            )
+        };
+        let release_ref = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize, usize)>(
+                self.eng(Engine::StreamingRefRelease)?,
+            )
+        };
         let (s, c) = (heading.sin(), heading.cos());
         // VIper basis: right (c, s, 0), forward (-s, c, 0), up (0,0,1)
-        let m: [f32; 16] = [c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, at[0], at[1], at[2], 0.0];
+        let m: [f32; 16] = [
+            c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, at[0], at[1], at[2], 0.0,
+        ];
         #[repr(C, align(32))]
         struct Block([u8; pp::SIZE]);
         let mut params = Block([0; pp::SIZE]);
@@ -919,11 +1066,15 @@ impl Game {
             if plausible(vt) {
                 let rel = mem::read_u64(vt + pp::RELEASE_OBJ_VT_SLOT).unwrap_or(0) as usize;
                 if rel != 0 {
-                    unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize)>(rel)(obj) };
+                    unsafe {
+                        std::mem::transmute::<usize, unsafe extern "win64" fn(usize)>(rel)(obj)
+                    };
                 }
             }
         }
-        (ped != 0 && plausible(ped)).then_some(ped).ok_or_else(|| "ped creation refused (pool full or model not loaded)".into())
+        (ped != 0 && plausible(ped))
+            .then_some(ped)
+            .ok_or_else(|| "ped creation refused (pool full or model not loaded)".into())
     }
 
     unsafe fn create_object(&self, hash: u64, at: [f32; 3], heading: f32) -> Result<usize, String> {
@@ -941,11 +1092,16 @@ impl Game {
         ]);
         let owner_at = self.eng(Engine::ScriptOwnerDefault)?;
         let owner = read_u32(owner_at).unwrap_or(0);
-        let create = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(u64, *const Mtx, u32, u32) -> usize>(self.eng(Engine::ObjectCreateAt)?) };
+        let create = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(u64, *const Mtx, u32, u32) -> usize>(
+                self.eng(Engine::ObjectCreateAt)?,
+            )
+        };
         let ptr = unsafe { create(hash, &m, 1, owner) };
-        (ptr != 0 && plausible(ptr)).then_some(ptr).ok_or_else(|| "object creation refused (pool full or unknown model)".into())
+        (ptr != 0 && plausible(ptr))
+            .then_some(ptr)
+            .ok_or_else(|| "object creation refused (pool full or unknown model)".into())
     }
-
 }
 
 impl Game {
@@ -953,7 +1109,9 @@ impl Game {
         let table_g = self.eng(Engine::ScriptThreads)?;
         let count_g = self.eng(Engine::ScriptThreadCount)?;
         let table = mem::read_u64(table_g).unwrap_or(0) as usize;
-        let n = read_u32(count_g).map_or(0, |v| (v as u16) as usize).min(1024);
+        let n = read_u32(count_g)
+            .map_or(0, |v| (v as u16) as usize)
+            .min(1024);
         if !plausible(table) {
             return Err("the script thread table did not read".into());
         }
@@ -1027,8 +1185,12 @@ impl Game {
             if p.off + p.new.len() > len {
                 return Err("skip-checkpoint script bytes did not match this build".into());
             }
-            let start = p.off.checked_sub(p.at).ok_or("skip-checkpoint script bytes did not match this build")?;
-            let buf = mem::read_vec(code + start, p.ctx.len()).ok_or("skip-checkpoint script bytes could not be read")?;
+            let start = p
+                .off
+                .checked_sub(p.at)
+                .ok_or("skip-checkpoint script bytes did not match this build")?;
+            let buf = mem::read_vec(code + start, p.ctx.len())
+                .ok_or("skip-checkpoint script bytes could not be read")?;
             match check_patch(&buf, p) {
                 None => return Err("skip-checkpoint script bytes did not match this build".into()),
                 Some(is_patched) => plan.push((code, p, is_patched)),
@@ -1041,7 +1203,11 @@ impl Game {
             if is_patched == on {
                 continue;
             }
-            let bytes: &[u8] = if on { p.new } else { &p.ctx[p.at..p.at + p.new.len()] };
+            let bytes: &[u8] = if on {
+                p.new
+            } else {
+                &p.ctx[p.at..p.at + p.new.len()]
+            };
             if !write_bytes(code + p.off, bytes) {
                 return Err("skip-checkpoint could not write script bytes".into());
             }
@@ -1075,7 +1241,8 @@ impl Game {
             return Err("skip-mission could not arm the jump".into());
         }
         SKIP_CODE.store(code, Ordering::Relaxed);
-        *SKIP_DISARM_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + Duration::from_millis(150));
+        *SKIP_DISARM_AT.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Instant::now() + Duration::from_millis(150));
         *SKIP_RESTORE_AT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         knobs::notify("Skip mission armed.", false);
         Ok("skip mission: armed (will restore script bytes after a moment)".into())
@@ -1089,7 +1256,9 @@ impl Game {
         let now = Instant::now();
         let disarm_at = *SKIP_DISARM_AT.lock().unwrap_or_else(|e| e.into_inner());
         let restore_at = *SKIP_RESTORE_AT.lock().unwrap_or_else(|e| e.into_inner());
-        let still = self.module_code(MOD_CONTROLLER).is_some_and(|(c, len)| c == code && len >= SKIP_MISSION_JCC_OFF + SKIP_MISSION_ORIG_25.len());
+        let still = self.module_code(MOD_CONTROLLER).is_some_and(|(c, len)| {
+            c == code && len >= SKIP_MISSION_JCC_OFF + SKIP_MISSION_ORIG_25.len()
+        });
         if let Some(at) = disarm_at
             && now >= at
         {
@@ -1097,7 +1266,8 @@ impl Game {
                 let _ = write_bytes(code + SKIP_MISSION_JCC_OFF + 2, &[SKIP_MISSION_ORIG_25[2]]);
                 std::sync::atomic::fence(Ordering::SeqCst);
                 *SKIP_DISARM_AT.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                *SKIP_RESTORE_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(now + Duration::from_millis(50));
+                *SKIP_RESTORE_AT.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(now + Duration::from_millis(50));
             } else {
                 SKIP_CODE.store(0, Ordering::Relaxed);
                 *SKIP_DISARM_AT.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -1129,8 +1299,16 @@ impl Game {
     unsafe fn skip_cutscenes(&self, force: bool) -> Result<u32, String> {
         use eng::anim_scene as a;
         let scenes = unsafe { self.read_scenes()? };
-        let can_skip = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(*const [u32; 4]) -> u8>(self.eng(Engine::AnimSceneCanSkip)?) };
-        let skip = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(*const [u32; 4])>(self.eng(Engine::AnimSceneSkip)?) };
+        let can_skip = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(*const [u32; 4]) -> u8>(
+                self.eng(Engine::AnimSceneCanSkip)?,
+            )
+        };
+        let skip = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(*const [u32; 4])>(
+                self.eng(Engine::AnimSceneSkip)?,
+            )
+        };
         let mut n = 0u32;
         for s in &scenes {
             let is_cut = s.def_flags & (a::DEF_CUTSCENE | a::DEF_SKIPPABLE) != 0
@@ -1138,7 +1316,9 @@ impl Game {
             if !is_cut || s.was_skipped {
                 continue;
             }
-            if force && !s.script_skippable && plausible(s.ptr)
+            if force
+                && !s.script_skippable
+                && plausible(s.ptr)
                 && let Some(b) = mem::read_vec(s.ptr + a::FLAGS_496, 1)
             {
                 let _ = write_bytes(s.ptr + a::FLAGS_496, &[b[0] | a::SKIPPABLE_BY_SCRIPT]);
@@ -1160,8 +1340,16 @@ impl Game {
             return Ok(Vec::new());
         }
         let lock = self.eng(Engine::AnimSceneManagerLock)?;
-        let enter = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(*mut usize, usize)>(self.eng(Engine::ReadLockEnter)?) };
-        let leave = unsafe { std::mem::transmute::<usize, unsafe extern "win64" fn(usize)>(self.eng(Engine::ReadLockLeave)?) };
+        let enter = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(*mut usize, usize)>(
+                self.eng(Engine::ReadLockEnter)?,
+            )
+        };
+        let leave = unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize)>(
+                self.eng(Engine::ReadLockLeave)?,
+            )
+        };
         let mut guard = 0usize;
         unsafe { enter(&raw mut guard, lock) };
         let mut out = Vec::new();
@@ -1181,8 +1369,16 @@ impl Game {
                         continue;
                     }
                     let def = mem::read_u64(scene + a::DEFINITION).unwrap_or(0) as usize;
-                    let flags = mem::read_vec(scene + a::FLAGS_496, 1).map(|b| b[0]).unwrap_or(0);
-                    let def_flags = if plausible(def) { mem::read_vec(def + a::DEF_FLAGS, 1).map(|b| b[0]).unwrap_or(0) } else { 0 };
+                    let flags = mem::read_vec(scene + a::FLAGS_496, 1)
+                        .map(|b| b[0])
+                        .unwrap_or(0);
+                    let def_flags = if plausible(def) {
+                        mem::read_vec(def + a::DEF_FLAGS, 1)
+                            .map(|b| b[0])
+                            .unwrap_or(0)
+                    } else {
+                        0
+                    };
                     out.push(Scene {
                         id,
                         ptr: scene,

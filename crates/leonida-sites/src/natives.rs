@@ -38,7 +38,10 @@ pub struct Natives {
 impl Natives {
     /// The handler of the native with `hash`, as an offset in the image.
     pub fn find(&self, hash: u64) -> Option<u32> {
-        self.list.binary_search_by_key(&hash, |e| e.0).ok().map(|i| self.list[i].1)
+        self.list
+            .binary_search_by_key(&hash, |e| e.0)
+            .ok()
+            .map(|i| self.list[i].1)
     }
 
     /// How many natives were found.
@@ -84,7 +87,12 @@ pub fn functions_of(pdata: &[u8]) -> Vec<(u32, u32)> {
         .as_chunks::<12>()
         .0
         .iter()
-        .map(|e| (u32::from_le_bytes([e[0], e[1], e[2], e[3]]), u32::from_le_bytes([e[4], e[5], e[6], e[7]])))
+        .map(|e| {
+            (
+                u32::from_le_bytes([e[0], e[1], e[2], e[3]]),
+                u32::from_le_bytes([e[4], e[5], e[6], e[7]]),
+            )
+        })
         .filter(|&(begin, end)| begin < end)
         .collect();
     functions.sort_unstable();
@@ -105,13 +113,21 @@ pub fn scan(code: &[(usize, &[u8])], functions: &[(u32, u32)]) -> Natives {
     let mut unplaced = 0;
     for &(start, bytes) in code {
         let mut from = 0;
-        while let Some(k) = bytes.get(from..).and_then(|rest| rest.windows(4).position(|w| w == COUNT_CHECK)) {
+        while let Some(k) = bytes
+            .get(from..)
+            .and_then(|rest| rest.windows(4).position(|w| w == COUNT_CHECK))
+        {
             let at = from + k;
             from = at + 1;
-            let Some(hash) = error_target(bytes, at).and_then(|t| bytes.get(t..)).and_then(error_hash) else {
+            let Some(hash) = error_target(bytes, at)
+                .and_then(|t| bytes.get(t..))
+                .and_then(error_hash)
+            else {
                 continue;
             };
-            let Ok(rva) = u32::try_from(start + at) else { continue };
+            let Ok(rva) = u32::try_from(start + at) else {
+                continue;
+            };
             match function_start(functions, rva).filter(|&begin| rva - begin <= MOST_BEFORE) {
                 Some(begin) => found.push((hash, begin)),
                 None => unplaced += 1,
@@ -120,7 +136,10 @@ pub fn scan(code: &[(usize, &[u8])], functions: &[(u32, u32)]) -> Natives {
     }
     found.sort_unstable();
     found.dedup();
-    let mut natives = Natives { unplaced, ..Natives::default() };
+    let mut natives = Natives {
+        unplaced,
+        ..Natives::default()
+    };
     for group in found.chunk_by(|a, b| a.0 == b.0) {
         match group {
             [one] => natives.list.push(*one),
@@ -136,10 +155,15 @@ pub fn scan(code: &[(usize, &[u8])], functions: &[(u32, u32)]) -> Natives {
 /// # Safety
 /// `base` is the mapped image `info` describes, and nothing writes its code meanwhile.
 pub unsafe fn find(base: usize, info: &ImageInfo) -> Natives {
-    let fits = |s: &&SectionInfo| u64::from(s.rva) + u64::from(s.virtual_size) <= u64::from(info.size_of_image);
+    let fits = |s: &&SectionInfo| {
+        u64::from(s.rva) + u64::from(s.virtual_size) <= u64::from(info.size_of_image)
+    };
     // SAFETY: sections of the mapped image, readable, which nothing writes now.
     let bytes = |s: &SectionInfo| unsafe {
-        std::slice::from_raw_parts((base + s.rva as usize) as *const u8, s.virtual_size as usize)
+        std::slice::from_raw_parts(
+            (base + s.rva as usize) as *const u8,
+            s.virtual_size as usize,
+        )
     };
     let code: Vec<(usize, &[u8])> = info
         .sections
@@ -148,7 +172,12 @@ pub unsafe fn find(base: usize, info: &ImageInfo) -> Natives {
         .filter(fits)
         .map(|s| (s.rva as usize, bytes(s)))
         .collect();
-    let functions = info.sections.iter().filter(fits).find(|s| s.name == ".pdata").map(|s| functions_of(bytes(s)));
+    let functions = info
+        .sections
+        .iter()
+        .filter(fits)
+        .find(|s| s.name == ".pdata")
+        .map(|s| functions_of(bytes(s)));
     scan(&code, &functions.unwrap_or_default())
 }
 
@@ -191,7 +220,11 @@ mod tests {
 
     #[test]
     fn a_native_is_named_by_the_hash_its_error_block_stores() {
-        let (code, functions) = image(&[handler(0x1111, false), handler(0x2222, true), handler(0x3333, false)]);
+        let (code, functions) = image(&[
+            handler(0x1111, false),
+            handler(0x2222, true),
+            handler(0x3333, false),
+        ]);
         let natives = scan(&[(0x1000, &code)], &functions);
         assert_eq!(natives.len(), 3);
         assert_eq!(natives.find(0x1111), Some(0x1000));
@@ -203,7 +236,11 @@ mod tests {
 
     #[test]
     fn a_hash_at_two_handlers_and_a_handler_outside_the_unwind_table_name_nothing() {
-        let (code, mut functions) = image(&[handler(0x1111, false), handler(0x1111, false), handler(0x3333, false)]);
+        let (code, mut functions) = image(&[
+            handler(0x1111, false),
+            handler(0x1111, false),
+            handler(0x3333, false),
+        ]);
         functions.pop();
         let natives = scan(&[(0x1000, &code)], &functions);
         assert!(natives.is_empty());
@@ -265,7 +302,12 @@ mod tests {
             .filter(|s| s.characteristics & SCN_MEM_EXECUTE != 0)
             .map(|s| (s.rva as usize, bytes(s)))
             .collect();
-        let pdata = info.sections.iter().find(|s| s.name == ".pdata").map(bytes).expect("an unwind table");
+        let pdata = info
+            .sections
+            .iter()
+            .find(|s| s.name == ".pdata")
+            .map(bytes)
+            .expect("an unwind table");
         let natives = scan(&code, &functions_of(pdata));
         assert!(natives.len() > 6000, "{} natives", natives.len());
         // PLAYER_PED_ID and SET_ENTITY_INVINCIBLE (modpapi/scripthook-vi's native database).
