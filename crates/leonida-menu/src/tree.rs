@@ -706,7 +706,7 @@ pub fn pages() -> Vec<Page> {
         action("more.veh_doors_shut", "Shut doors", "Shuts every door.").new_ok(),
         action("more.veh_lock", "Lock doors", "Locks the vehicle.").new_ok(),
         action("more.veh_unlock", "Unlock doors", "Unlocks the vehicle.").new_ok(),
-        Item::new("more.veh_lights", "Lights", "Headlights normal, always on or off.", Kind::Choice(&LIGHT_LABELS)).new_ok(),
+        Item::new("more.veh_lights", "Lights", "Headlights normal, always on, or off (Off uses the earlier games' value; test it).", Kind::Choice(&LIGHT_LABELS)).new_test(),
         action("more.veh_windows_down", "Windows down", "Rolls every window down.").new_test(),
         action("more.veh_windows_up", "Windows up", "Rolls every window up.").new_test(),
         action("more.veh_jump", "Vehicle jump", "Throws the vehicle up and on.").new_ok(),
@@ -728,14 +728,14 @@ pub fn pages() -> Vec<Page> {
     pages[CUSTOMIZE] = Page {
         title: "Customize",
         items: vec![
-            action(
+            toggle(
                 "more.nitrous",
-                "Install nitrous",
-                "Fits the game's nitrous part and keeps it full (gta6master's way).",
+                "Nitrous",
+                "Fits the game's nitrous part to the vehicle you're in and keeps it full while on (gta6master's way).",
             )
             .new_test(),
-            action("custom.max_all", "Max all performance", "").new_test(),
-            action("custom.wheels", "Wheel kits", "").new_test(),
+            action("custom.max_all", "Max all performance", "Every performance mod at its best (dimmed: no mod natives in this game).").new_test(),
+            action("custom.wheels", "Wheel kits", "Wheel type and rims (dimmed: no wheel natives in this game).").new_test(),
             Item::header("hdr.custom.cosmetics", "Cosmetics"),
             Item::new(
                 "custom.primary",

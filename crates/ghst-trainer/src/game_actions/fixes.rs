@@ -88,7 +88,8 @@ impl Game {
     pub(super) unsafe fn heal(&self, frame: u64) -> Result<String, String> {
         let mut said = Vec::new();
         let mut short = true;
-        if self.has_natives(&HEAL_NATIVES) {
+        let by_natives = self.has_natives(&HEAL_NATIVES);
+        if by_natives {
             // SAFETY: natives found by hash, each with its NativeDB slots.
             unsafe {
                 let r = self.call(N::PLAYER_PED_ID, &[])?;
@@ -123,6 +124,9 @@ impl Game {
         } else {
             said.push("heal: the natives were not found".into());
         }
+        if short && !self.sites.has(CHEAT_SITES) && !by_natives {
+            return Err("neither the heal natives nor the game's cheat were found".into());
+        }
         if short && self.sites.has(CHEAT_SITES) {
             let table = self
                 .at(places::Site::CheatTable)
@@ -140,10 +144,8 @@ impl Game {
                 "heal path cheat (fallback): {ran:?}; slot 2 handler +{rva:x?} ({} MandyMenu's {MANDY_CHEAT_HEAL:#x}); health now {after:?}",
                 if agrees { "same as" } else { "NOT" }
             ));
-            if let Err(why) = ran
-                && said.len() == 1
-            {
-                return Err(why);
+            if !by_natives && let Err(why) = ran {
+                return Err(format!("{}; {why}", said.join("; ")));
             }
         }
         Ok(said.join("; "))
@@ -214,13 +216,20 @@ impl Game {
         unsafe {
             let before = self.wanted_now();
             let mut said = Vec::new();
-            match self.wanted_by_natives(level) {
-                Ok(()) => said.push("natives".to_owned()),
-                Err(why) => said.push(format!("natives not used ({why})")),
-            }
+            let mut ran_any = match self.wanted_by_natives(level) {
+                Ok(()) => {
+                    said.push("natives".to_owned());
+                    true
+                }
+                Err(why) => {
+                    said.push(format!("natives not used ({why})"));
+                    false
+                }
+            };
             let mut after = self.wanted_now();
             if after != Some(level) && self.sites.has(WANTED_SITES) {
                 let ran = self.wanted_sites(level);
+                ran_any |= ran.is_ok();
                 said.push(format!("the title's function (fallback): {ran:?}"));
                 after = self.wanted_now();
             }
@@ -231,11 +240,7 @@ impl Game {
                 "wanted level {before:?} -> {level} asked, now {after:?}; path {}",
                 said.join(", then ")
             );
-            if after.is_none()
-                && said
-                    .iter()
-                    .all(|s| s.contains("not used") || s.contains("Err"))
-            {
+            if !ran_any {
                 return Err(line);
             }
             Ok(line)
@@ -248,7 +253,17 @@ impl Game {
     /// On the title's thread, from the deferred call.
     pub(super) unsafe fn keep_never_wanted(&self, on: bool, frame: u64) {
         let cap = if on { 0 } else { MOST_STARS };
-        if CAP.load(Ordering::Relaxed) == cap || (!on && CAP.load(Ordering::Relaxed) == -1) {
+        let given = CAP.load(Ordering::Relaxed);
+        if !on && given != 0 {
+            return;
+        }
+        if on && given == 0 {
+            // Given again now and then (ViceMenu gives it every update, `menu.cpp:345`): missions set their own.
+            if frame.is_multiple_of(60) && self.natives.find(N::SET_MAX_WANTED_LEVEL.hash).is_some()
+            {
+                // SAFETY: forwarded; one int.
+                let _ = unsafe { self.call(N::SET_MAX_WANTED_LEVEL, &[0]) };
+            }
             return;
         }
         if self.natives.find(N::SET_MAX_WANTED_LEVEL.hash).is_some() {

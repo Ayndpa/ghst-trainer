@@ -348,8 +348,8 @@ const SLOTS: usize = 24;
 static ON: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
 /// Numbers and choices (f32 bits), by [`number_slot`].
 static NUM: [AtomicU32; 16] = [const { AtomicU32::new(0) }; 16];
-/// Number rows whose new value is still to be given once.
-static NUM_DIRTY: [AtomicBool; 16] = [const { AtomicBool::new(false) }; 16];
+/// More power's new value is still to be given once (it is given every update only while not 1x).
+static POWER_DIRTY: AtomicBool = AtomicBool::new(false);
 /// When the 500 ms group last ran (the frame) and the FPS sample.
 static SLOW_AT: AtomicU64 = AtomicU64::new(0);
 static FPS: Mutex<(u64, Option<Instant>, f32)> = Mutex::new((0, None, 0.0));
@@ -357,6 +357,10 @@ static SAVED: Mutex<[Option<[f32; 3]>; 2]> = Mutex::new([None, None]);
 /// Juggernaut: the speed last frame, and the vehicles it threw lately (handle, frame).
 static JUGGER: Mutex<(f32, Vec<(H, u64)>)> = Mutex::new((0.0, Vec::new()));
 static JUMPED: AtomicBool = AtomicBool::new(false);
+/// Fast run and slow motion done by ViceMenu's natives ([`super::viper::fallback`]): given every update while on,
+/// as ViceMenu does (`menu.cpp:310, 313`); the game sets them back otherwise.
+pub static FAST_RUN_HELD: AtomicBool = AtomicBool::new(false);
+pub static SLOW_HELD: AtomicBool = AtomicBool::new(false);
 /// Turned off and still to be undone on the game's thread.
 static UNDO: Mutex<Vec<M>> = Mutex::new(Vec::new());
 
@@ -476,7 +480,9 @@ pub fn ask(m: M, value: Value) -> Result<bool, String> {
             v
         };
         NUM[i].store(stored.to_bits(), Ordering::Relaxed);
-        NUM_DIRTY[i].store(true, Ordering::Relaxed);
+        if m == M::Power {
+            POWER_DIRTY.store(true, Ordering::Relaxed);
+        }
         return Ok(true);
     }
     Ok(true)
@@ -500,6 +506,8 @@ pub fn every_frame() -> bool {
         || (num(M::Peds) - 1.0).abs() > 1e-3
         || (num(M::Power) - 1.0).abs() > 1e-3
         || ON.iter().any(|o| o.load(Ordering::Relaxed))
+        || FAST_RUN_HELD.load(Ordering::Relaxed)
+        || SLOW_HELD.load(Ordering::Relaxed)
         || !UNDO.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
 
@@ -832,17 +840,14 @@ impl Game {
                     self.call(N::EXPLODE_VEHICLE, &[v[0], v[1], 1, 0, 0, 0])?;
                     Ok("vehicle exploded".into())
                 }
-                M::Nitrous => {
+                M::Nitrous if value == Value::Bool(true) => {
                     let (_, v) = self.need_vehicle()?;
-                    // gta6master trainer_features.cpp:166-167 (install) and :177 (fill).
+                    // gta6master `src/trainer_features.cpp:161-165` (install) and `:176` (fill).
                     self.call(
                         N::VEHICLE_PART_ADD,
                         &[v[0], v[1], u64::from(nat::NITRO_PART)],
                     )?;
                     self.call(N::NITRO_FILL, &[v[0], v[1], f(1.0)])?;
-                    if let Some(i) = slot(M::Nitrous) {
-                        ON[i].store(true, Ordering::Relaxed);
-                    }
                     Ok(format!(
                         "nitrous part {:#010x} asked for and filled (kept full while you drive it)",
                         nat::NITRO_PART
@@ -1372,8 +1377,19 @@ impl Game {
                     let _ = self.call(n, &[f(peds.max(0.0))]);
                 }
             }
+            if FAST_RUN_HELD.load(Ordering::Relaxed)
+                && let Ok(me) = self.ped_h()
+            {
+                let _ = self.call(
+                    N::SET_PED_MOVE_RATE_OVERRIDE,
+                    &[me[0], me[1], f(super::viper::FAST_RUN)],
+                );
+            }
+            if SLOW_HELD.load(Ordering::Relaxed) {
+                let _ = self.call(N::SET_TIME_SCALE, &[f(super::viper::SLOW)]);
+            }
             let power = num(M::Power);
-            if ((power - 1.0).abs() > 1e-3 || NUM_DIRTY[0].swap(false, Ordering::Relaxed))
+            if ((power - 1.0).abs() > 1e-3 || POWER_DIRTY.swap(false, Ordering::Relaxed))
                 && missing(self, M::Power).is_none()
                 && let Ok((_, v)) = self.need_vehicle()
             {

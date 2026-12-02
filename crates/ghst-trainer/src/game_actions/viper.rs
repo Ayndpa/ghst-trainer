@@ -49,8 +49,8 @@ const SET_CURRENT_PED_WEAPON: u64 = 0xAB68_83F3_5209_6D4D;
 const DROP_PED_WEAPON: u64 = 0x1ACC_EB7B_C3D6_19F5;
 
 // VIper's trainer's numbers.
-const FAST_RUN: f32 = 1.5;
-const SLOW: f32 = 0.3;
+pub const FAST_RUN: f32 = 1.5;
+pub const SLOW: f32 = 0.3;
 const BOOST_SPEED: f32 = 50.0;
 const POWER_PERCENT: f32 = 50.0;
 /// VIper's `DamageType`s: bullet, fire, explosion, fall.
@@ -735,6 +735,7 @@ impl Game {
                     ))
                 }
                 Feat::FastRun => {
+                    super::more::FAST_RUN_HELD.store(on, Ordering::Relaxed);
                     self.call(
                         N::SET_PED_MOVE_RATE_OVERRIDE,
                         &[me[0], me[1], fl(if on { FAST_RUN } else { 1.0 })],
@@ -742,6 +743,7 @@ impl Game {
                     Ok(format!("fast run {state} (natives)"))
                 }
                 Feat::Slow => {
+                    super::more::SLOW_HELD.store(on, Ordering::Relaxed);
                     self.call(N::SET_TIME_SCALE, &[fl(if on { SLOW } else { 1.0 })])?;
                     Ok(format!("slow motion {state} (natives)"))
                 }
