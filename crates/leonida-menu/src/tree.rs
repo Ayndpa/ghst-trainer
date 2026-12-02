@@ -831,7 +831,8 @@ pub fn pages() -> Vec<Page> {
         title: "Money",
         items: vec![
             Item::new("money.amount", "Amount", "How much Add money adds (in batches of at most $100,000, each checked).", Kind::Choice(&MONEY_LABELS)).new_test(),
-            action("money.give", "Add money (ONLINE/RISKY)", "Story wallet through the game's inventory reward (gta6master's way). Off unless money = yes under [risky] in ghst-trainer.ini; every step is logged. Single player only.").new_test(),
+            action("money.give", "Add money (ONLINE/RISKY)", "Story wallet through the game's inventory reward (gta6master's way), up to the game's $20,000 cash limit. Off unless money = yes under [risky] in ghst-trainer.ini; every step is logged. Single player only.").new_test(),
+            action("money.set", "Set cash past $20,000 (RISKY)", "BACK UP YOUR SAVE FIRST. Writes the cash amount itself (KillianG's way): adds Amount, up to $2,000,000. The game may reset or refuse cash over $20,000 (not tried in game yet); GHST reads it back 5 s later. Off unless money = yes; story mode only (Jason or Lucia); every step is logged.").new_test(),
         ],
         searchable: false,
         tab: false,

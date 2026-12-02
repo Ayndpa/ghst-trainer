@@ -63,6 +63,30 @@ VIper's `viper-layout`.
 copied. The map waypoint's address for the 1.0.2.1 executable (`image+0x076CFCE0`: x, y, ground z; documented in
 its `docs/build-6AF783D4.md`) is its finding, used in `crates/leonida-sites/src/engine.rs` (`waypoint::MAP_PLACE_RVA`).
 
+From v0.4.4, Player > Money > Set cash past $20,000 (`crates/ghst-trainer/src/game_actions/risky/wallet.rs`) follows
+its `src/game/wallet.cpp` and the "Wallet" section of `docs/build-6AF783D4.md` (read at commit `b862f47`): the cash
+item and its layout (`currency_cash` 0x7C407083, amount at `+0x18`, definition at `+0x38`), the eleven function
+addresses and their 12-byte signatures, the inplace-callback layout, the scan of the cash items and the HUD update
+are KillianG's work; the Rust is GHST's. Its licence:
+
+> MIT License
+>
+> Copyright (c) 2026 KillianG
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+> documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+> the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+> to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+> the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+> THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+> CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+> IN THE SOFTWARE.
+
 ## VIctory-NVIDIA, GPL-3.0-or-later
 
 <https://github.com/trustno1-coder/VIctory-NVIDIA>, read at commit `c71899d9e862e1f3b1383f78b7f5cc42a2c2a9cf`.

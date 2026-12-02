@@ -124,6 +124,8 @@ pub enum Request {
     SpawnHeld(u64),
     /// Player > Money: so much story money ([`risky`]); off unless the ini allows it.
     Money(u32),
+    /// Player > Money > Set cash: the cash item's amount written ([`risky`]); off unless the ini allows it.
+    SetCash(u32),
 }
 
 /// The title's functions, each at the address its pattern gave.
@@ -870,6 +872,7 @@ impl Game {
             Request::More(m, value) => unsafe { self.more(m, value) },
             Request::Heal => unsafe { self.heal(frame) },
             Request::Money(amount) => unsafe { self.start_money(amount, frame) },
+            Request::SetCash(amount) => unsafe { self.set_cash(amount, frame) },
         }
     }
 
@@ -1044,6 +1047,7 @@ impl Game {
                             | Request::Heal
                             | Request::Wanted(_)
                             | Request::Money(_)
+                            | Request::SetCash(_)
                     ) || viper::is_waypoint(&request)
                     {
                         knobs::notify(why, true);
@@ -1078,7 +1082,8 @@ impl Game {
         }
         // SAFETY: forwarded from this function's contract.
         unsafe { self.keep_more(frame) };
-        if risky::busy() {
+        // SAFETY: forwarded from this function's contract.
+        if risky::busy() && !unsafe { self.keep_set_cash(frame) } {
             // SAFETY: forwarded from this function's contract.
             unsafe { self.keep_money(frame) };
         }
@@ -1351,6 +1356,12 @@ fn available(id: &str) -> Option<Result<(), String>> {
                 .and_then(|()| more::missing(game, m).map_or(Ok(()), Err)),
         );
     }
+    if id == risky::SET_CASH {
+        return Some(
+            game.ready(&[], false)
+                .and_then(|()| risky::set_cash_missing(game)),
+        );
+    }
     if risky::ours(id) {
         return Some(game.ready(&[], false).and_then(|()| risky::missing(game)));
     }
@@ -1480,15 +1491,21 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         }));
     }
     if risky::ours(id) {
-        return Some(risky::apply(id, value).map(|asked_for| {
-            if let Some(amount) = asked_for {
+        return Some(risky::apply(id, value).map(|asked_for| match asked_for {
+            Some(risky::Ask::Grant(amount)) => {
                 ask(Request::Money(amount));
                 Some(format!(
                     "Money (ONLINE/RISKY): ${amount} asked for; every step is in ghst-trainer.log."
                 ))
-            } else {
-                Some("Amount chosen.".to_owned())
             }
+            Some(risky::Ask::Write(amount)) => {
+                ask(Request::SetCash(amount));
+                Some(format!(
+                    "Set cash (RISKY): ${amount} more asked for, up to ${}; back up your save first. Every step is in ghst-trainer.log.",
+                    risky::MAX_CASH
+                ))
+            }
+            None => Some("Amount chosen.".to_owned()),
         }));
     }
     Some(match (id, value) {

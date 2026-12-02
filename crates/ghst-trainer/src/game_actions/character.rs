@@ -85,7 +85,7 @@ impl Game {
     ///
     /// # Safety
     /// On the title's thread, from the deferred call.
-    unsafe fn player_model(&self) -> Result<u64, String> {
+    pub(super) unsafe fn player_model(&self) -> Result<u64, String> {
         let me = self.player_handle()?;
         // SAFETY: forwarded; GET_ENTITY_MODEL takes the ped's two slots and returns one hash.
         let out = unsafe { self.native(GET_ENTITY_MODEL, &[me[0], me[1]]) }?;
