@@ -32,7 +32,7 @@ pub fn host_loader(exe: &str) -> &'static str {
     if exe.starts_with("darner") {
         "Darner: it maps the title as darner-image-*.dll"
     } else if exe.starts_with("victory") {
-        "VIctory: it maps the title as victory-image-*.dll"
+        "VIctory or Darner (Darner can run as victory.exe); the image's name decides, see the init: line that finds it"
     } else {
         "not Darner or VIctory by its name; the title is looked for as darner-image-*.dll or victory-image-*.dll"
     }
@@ -328,7 +328,8 @@ mod tests {
     fn the_host_program_names_its_loader() {
         assert!(host_loader("darner.exe").starts_with("Darner"));
         assert!(host_loader("Darner.EXE").starts_with("Darner"));
-        assert!(host_loader("victory.exe").starts_with("VIctory"));
+        assert!(host_loader("victory.exe").starts_with("VIctory or Darner"));
+        assert!(host_loader("VIctory.exe").contains("image's name decides"));
         assert!(host_loader("launcher.exe").starts_with("not Darner or VIctory"));
     }
 

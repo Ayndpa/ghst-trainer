@@ -47,7 +47,29 @@ const REQUEST_REASON: u32 = 0xE945_8527;
 const CASH_REWARD: u32 = 0x64C3_5A35;
 /// `:143`, `:265`: one batch at most, and how long its balance may take.
 pub const BATCH: i64 = 100_000;
-const WAIT: Duration = Duration::from_secs(10);
+/// How long a batch's balance may take (gta6master waits 10 s; 5 s is plenty for a queued grant and the menu
+/// stays busy for less).
+const WAIT: Duration = Duration::from_secs(5);
+/// The most cash the player can carry. Not read from the game: no source GHST may use says where the game keeps
+/// it, so it is the observed limit (fro-trainer, KillianG's notes, and a v0.4.2 log where the balance stopped at
+/// $20,000 after the first batch). GHST does not raise it.
+pub const CASH_CAP: i64 = 20_000;
+
+/// How much of `asked` fits under [`CASH_CAP`] with `balance` carried: `Err` with the balance when none does.
+pub fn top_up(balance: i64, asked: i64) -> Result<i64, i64> {
+    let room = CASH_CAP.saturating_sub(balance);
+    if room <= 0 {
+        Err(balance)
+    } else {
+        Ok(asked.max(0).min(room))
+    }
+}
+
+fn at_cap(balance: i64) -> String {
+    format!(
+        "the player already carries ${balance}, the game's ${CASH_CAP} cash limit; spend some first (GHST cannot raise the limit on this build)"
+    )
+}
 
 const SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 const SCN_MEM_READ: u32 = 0x4000_0000;
@@ -450,7 +472,8 @@ impl Game {
         let amount = cash.remaining.min(BATCH);
         let expected = before
             .checked_add(amount)
-            .ok_or("the balance would overflow")?;
+            .ok_or("the balance would overflow")?
+            .min(CASH_CAP.max(before));
         let transaction = unsafe { self.grant(cash.owner, amount) }?;
         cash.remaining -= amount;
         cash.expected = expected;
@@ -479,25 +502,33 @@ impl Game {
                 if owner < 0x10000 {
                     return Err("the player's inventory was not given".to_owned());
                 }
+                let balance = self.balance(owner).ok_or("the balance does not read")?;
+                let total = top_up(balance, i64::from(amount)).map_err(at_cap)?;
+                if total == 0 {
+                    return Err("no amount was asked for".to_owned());
+                }
                 let mut cash = Cash {
                     ped,
                     owner,
-                    remaining: i64::from(amount),
+                    remaining: total,
                     expected: 0,
                     at: Instant::now(),
-                    total: i64::from(amount),
+                    total,
                 };
                 log(&format!(
-                    "update {frame}: money (ONLINE/RISKY): ${amount} asked for in {} batches; inventory {owner:#x}",
-                    batches(i64::from(amount)).len()
+                    "update {frame}: money (ONLINE/RISKY): ${amount} asked for, balance ${balance}; adding ${total} (up to the ${CASH_CAP} cash limit) in {} batches; inventory {owner:#x}",
+                    batches(total).len()
                 ));
                 self.submit(&mut cash, frame)?;
                 *CASH.lock().unwrap_or_else(|e| e.into_inner()) = Some(cash);
-                Ok(())
+                Ok(total)
             })()
         };
         match started {
-            Ok(()) => Ok(format!("money (ONLINE/RISKY): adding ${amount}")),
+            Ok(total) if i64::from(amount) > total => Ok(format!(
+                "money (ONLINE/RISKY): adding ${total}, up to the game's ${CASH_CAP} cash limit"
+            )),
+            Ok(total) => Ok(format!("money (ONLINE/RISKY): adding ${total}")),
             Err(why) => {
                 BUSY.store(false, Ordering::Relaxed);
                 Err(format!("Money not added: {why}."))
@@ -539,7 +570,16 @@ impl Game {
             *slot = None;
             return;
         };
-        if balance == cash.expected {
+        if balance == cash.expected && balance >= CASH_CAP && cash.remaining > 0 {
+            end(
+                format!(
+                    "stopped at the game's ${CASH_CAP} cash limit; balance ${balance}, ${} not added",
+                    cash.remaining
+                ),
+                true,
+            );
+            *slot = None;
+        } else if balance == cash.expected {
             if cash.remaining == 0 {
                 end(format!("${} added; balance ${balance}", cash.total), false);
                 *slot = None;
@@ -550,6 +590,15 @@ impl Game {
                 );
                 *slot = None;
             }
+        } else if balance >= CASH_CAP {
+            end(
+                format!(
+                    "stopped: the balance is ${balance}, at the game's ${CASH_CAP} cash limit (${} was expected)",
+                    cash.expected
+                ),
+                true,
+            );
+            *slot = None;
         } else if cash.at.elapsed() > WAIT {
             end(
                 format!(
@@ -576,6 +625,16 @@ mod tests {
             file_size: 0,
             characteristics,
         }
+    }
+
+    #[test]
+    fn money_tops_up_to_the_cash_limit_and_refuses_at_it() {
+        assert_eq!(top_up(0, 10_000), Ok(10_000));
+        assert_eq!(top_up(0, 10_000_000), Ok(CASH_CAP));
+        assert_eq!(top_up(15_000, 10_000), Ok(5_000));
+        assert_eq!(top_up(19_999, 1), Ok(1));
+        assert_eq!(top_up(CASH_CAP, 1), Err(CASH_CAP));
+        assert_eq!(top_up(25_000, 100_000), Err(25_000));
     }
 
     #[test]
