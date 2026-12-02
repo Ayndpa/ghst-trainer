@@ -24,7 +24,12 @@ Repository: <https://github.com/yrndeen/ghst-trainer> (formerly `yrndeen/leonida
 **Money** is off unless you add `money = yes` under `[risky]` in `ghst-trainer.ini` (beside the DLL). The
 example ini, `ghst-trainer.example.ini`, ships in the release zip: copy it as `ghst-trainer.ini` and change that line.
 Read "Known risks" first. The game lets the player carry at most **$20,000** in cash; GHST adds up to that
-limit and says so when you are already at it. It cannot raise the limit (see "Known risks").
+limit and says so when you are already at it.
+
+**Set cash past $20,000 (RISKY)**, from v0.4.4, is a second row under Player > Money. **Back up your save first.**
+It writes the cash amount itself (KillianG's way) and adds the chosen Amount, up to $2,000,000. The game may put the
+amount back, refuse it in a purchase, or not save it: that has not been tried in game yet. GHST reads the cash again
+5 s after writing and says whether it was kept. Same `money = yes` switch; Jason or Lucia only.
 
 ### Using GHST with Darner
 
@@ -183,9 +188,8 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   functions of the 1.0.2.1 executable at fixed offsets (gta6master's way: the inventory's own reward), adds at most
   $100,000 per batch, reads the balance back after each, and stops if it does not move within 5 s. The game caps
   carried cash at $20,000: GHST only adds what fits (asking for $10M with $15,000 carried adds $5,000), refuses at
-  once when you are at the limit, and stops as soon as the balance reaches it. Raising the limit (for example to
-  $2,000,000) is not in GHST: no source it may use says where the game keeps the limit on 1.0.2.1, and GHST does
-  not patch memory on a guess. The row is also
+  once when you are at the limit, and stops as soon as the balance reaches it. GHST does not change the limit
+  itself: no source it may use says where 1.0.2.1 keeps it. The row is also
   dimmed unless all of these hold:
   - the executable's timestamp is 1.0.2.1's;
   - each address is a function's start. That means it is in code and either an entry of the unwind table starts
@@ -197,6 +201,16 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   GHST's checks are stricter than that, but they are still not a check of the functions' bytes, so a wrong call
   would crash the game. It changes your save. Every check, including the bytes at each address, is in the log
   (`money gate:` lines).
+- **Set cash past $20,000 (RISKY)** writes the cash item's amount in memory instead of asking the game
+  (KillianG/gta6-mod-sdk's way, MIT). Back up your save before using it. It is off unless `money = yes`, and dimmed
+  unless the Money gate above passes **and** all eleven functions it uses begin with KillianG's 12-byte signatures
+  for 1.0.2.1 (`set cash gate:` lines in the log). It works only as Jason or Lucia (a stand-in for story mode:
+  this build has no native that says whether the game is online). Before writing, three readings must agree: the
+  item's amount, the game's balance (+0xb1ef00) and the game's cash (+0xb7c9e0); otherwise nothing is written.
+  Reads of the game's objects cannot crash (they go through `ReadProcessMemory`), but the game's functions are
+  called directly, so a wrong function would still crash. Unknown in game: whether the game keeps more than
+  $20,000, takes it in purchases, saves it, or resets it. The HUD may show the new amount only after the next
+  purchase. The log shows the amount before, right after and 5 s later.
 - Customize: this game's native table has no vehicle colour, mod, tint or wheel natives, so Max all, Wheels,
   Primary/Secondary colour, Random custom, Stock and Window tint are **dimmed** ("Not in this game"). Nitrous
   (gta6master's part hash and fill native), Neon on/off and Light colour are natives of lower confidence; test them.

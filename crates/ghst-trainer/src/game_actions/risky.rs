@@ -14,7 +14,8 @@
 //!
 //! gta6master wraps each call in SEH; Rust cannot, so a wrong offset on a build that passed these checks would
 //! crash the game. Money is added in batches of at most $100,000, each read back from the balance before the next,
-//! and given up after 10 s without the balance moving. Every step goes to `ghst-trainer.log`.
+//! and given up after 5 s without the balance moving, or at the game's $20,000 cash limit. Every step goes to
+//! `ghst-trainer.log`.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -25,6 +26,10 @@ use leonida_menu::model::Value;
 use leonida_menu::tree::MONEY_AMOUNTS;
 use leonida_sites::natives::functions_of;
 use leonida_sites::pe::{ImageInfo, SectionInfo};
+
+mod wallet;
+
+pub use wallet::{MAX_CASH, missing_here as set_cash_missing};
 
 use super::Game;
 use super::nat::N;
@@ -336,11 +341,13 @@ pub unsafe fn check(base: usize, info: &ImageInfo) {
     for line in lines {
         log(&format!("money gate: {line}"));
     }
+    let build_ok = verdict.is_ok();
     let _ = GATE.set(verdict);
+    wallet::check(base, build_ok);
 }
 
 pub fn ours(id: &str) -> bool {
-    id == "money.amount" || id == "money.give"
+    id == "money.amount" || id == "money.give" || id == SET_CASH
 }
 
 pub fn missing(game: &Game) -> Result<(), String> {
@@ -364,20 +371,37 @@ pub fn value(id: &str) -> Option<Value> {
     (id == "money.amount").then(|| Value::Index(AMOUNT.load(Ordering::Relaxed)))
 }
 
-/// The amount to add when `id` is Add money.
-pub fn apply(id: &str, value: Value) -> Result<Option<u32>, String> {
+/// Player > Money > Set cash past $20,000 ([`wallet`]).
+pub const SET_CASH: &str = "money.set";
+
+/// What a Money row asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Add money: the game's reward, up to the cash limit.
+    Grant(u32),
+    /// Set cash: the cash item's amount written, up to [`MAX_CASH`].
+    Write(u32),
+}
+
+/// What `id` asks for, if anything.
+pub fn apply(id: &str, value: Value) -> Result<Option<Ask>, String> {
     match (id, value) {
         ("money.amount", Value::Index(i)) => {
             AMOUNT.store(i.min(MONEY_AMOUNTS.len() - 1), Ordering::Relaxed);
             Ok(None)
         }
-        ("money.give", _) => {
+        ("money.give" | SET_CASH, _) => {
             if BUSY.load(Ordering::Relaxed) {
                 return Err("Money is still being added; wait for it to finish.".into());
             }
             let (_, amount) =
                 MONEY_AMOUNTS[AMOUNT.load(Ordering::Relaxed).min(MONEY_AMOUNTS.len() - 1)];
-            Ok(Some(amount as u32))
+            let amount = amount as u32;
+            Ok(Some(if id == SET_CASH {
+                Ask::Write(amount)
+            } else {
+                Ask::Grant(amount)
+            }))
         }
         _ => Ok(None),
     }

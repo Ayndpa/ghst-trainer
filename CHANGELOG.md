@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.4.4
+
+acedeeno asked for cash past the game's $20,000 limit ("make the limit 2m").
+
+- **New row: Player > Money > Set cash past $20,000 (RISKY).** Back up your save first.
+  - Writes the cash item's amount itself and adds the chosen Amount, up to $2,000,000. This is KillianG's way
+    (gta6-mod-sdk `src/game/wallet.cpp` and `docs/build-6AF783D4.md`, MIT; credited in NOTICE.md).
+  - Off unless `money = yes`. Dimmed unless the Money gate passes and all eleven functions it uses start with
+    KillianG's 12-byte signatures for 1.0.2.1 (`set cash gate:` lines). Jason or Lucia only.
+  - Writes nothing unless the item's amount, the game's balance (+0xb1ef00) and the game's cash (+0xb7c9e0)
+    agree. Logs all three before, right after, and 5 s later, and says whether the game kept the amount.
+  - Posts the HUD's "wallet updated" message as the game does; the HUD may redraw only on the next purchase.
+  - Not tried in game: whether the game keeps, spends, saves or resets cash over $20,000.
+- Add money (the game's reward) is unchanged: it still stops at $20,000.
+
 ## v0.4.3
 
 From acedeeno's v0.4.2 log: the first money batch arrived, later ones never did, and the balance read stayed at
