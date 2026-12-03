@@ -100,7 +100,7 @@ Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons
 | Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous; Max all, Wheels, colours, random/stock, tint, Neon front/sides/rear, Neon colour and Light colour are dimmed, see below); then land models (type to filter). Boats and Aircraft are their own tabs. |
 | Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), v0.4.0's four cheat weapon sets (basic, gunslinger, heavy, stealth), then 57 weapons by group (type to filter) |
 | Teleport | Teleport to waypoint, save / load / forward 10 m; v0.4.0: forward 50 m, up / down 10 m, into the nearest vehicle, to / bring the other protagonist, two more save slots |
-| World | Morning / Noon / Evening / Night, Freeze time, Weather (15 types, plus Extra sunny, Foggy, Smog and Windy where the game's table has them; Natural, Freeze), Slow motion, Time of day, Inspect, Clear area (ambient traffic and people within 60 m), Skip mission, Skip checkpoint on fail, Skip cutscene, **Allow mission script patches** (the same switch as in Settings), Spawn companion (F10), Spawn prop (F11), What am I looking at (Shift+F12); v0.4.0: Sunrise, Traffic and People density, No NPCs, No random cops / trains / boats, People flee, Gravity, Rain, Wind, Clear screen effects, Stop camera shake, Next radio track, **Info** (position, speed, health, wanted level, updates per second in the footer) |
+| World | **Traffic and people** (v0.4.6: Game's own, Off (cleared), Low, Medium, High), Morning / Noon / Evening / Night, Freeze time, Weather (15 types, plus Extra sunny, Foggy, Smog and Windy where the game's table has them; Natural, Freeze), Slow motion, Time of day, Inspect, Clear area (ambient traffic and people within 60 m), Skip mission, Skip checkpoint on fail, Skip cutscene, **Allow mission script patches** (the same switch as in Settings), Spawn companion (F10), Spawn prop (F11), What am I looking at (Shift+F12); v0.4.0: Sunrise, Traffic and People density, No NPCs, No random cops / trains / boats, People flee, Gravity, Rain, Wind, Clear screen effects, Stop camera shake, Next radio track, **Info** (position, speed, health, wanted level, updates per second in the footer) |
 | Settings | Menu size, Menu side (top right by default), Panel opacity (90% default, 80-100%), Motion, **Allow mission script patches** (off by default), Star badges (the legend), Hotkeys, About |
 
 **Stars.** A small star after a row's name, and on its tab (Settings > Stars shows the legend). Any can combine:
@@ -227,9 +227,16 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   has one. v0.4.2's single Neon row called that native, which cannot turn a neon on. Its "Light colour" row set the
   **headlight** colour through `_SET_LIGHTS_COLOR_FOR_ENTITY` (the NativeDB only guesses it), and the game crashed
   after its fifth use (log, 1692.9 s), so it is dimmed and calls nothing until a native is verified.
+- **Traffic and people** (v0.4.6) sets both densities every update (Low 25%, Medium 50%, High 150%; the two sliders
+  below it are used only on "Game's own"). **Off (cleared)** sets both to 0 and clears the 50 m around you once
+  (`CLEAR_AREA`, as ViceMenu's "Clear the area"); cars and people further away, or already spawned, go only as the
+  game removes them, and `CLEAR_AREA` may take nearby parked cars. Not tried in game.
 - JUGGERNAUT makes your vehicle invincible and throws vehicles within about 8 m away from it (four probes around
   it, mission vehicles left alone, each car at most once every 15 updates), and gives your speed back if a hit
-  slowed you. People are not thrown (there is no ped list without the game's pools). Turning it off makes the
+  slowed you. v0.4.6: each car is woken (`ACTIVATE_PHYSICS`) before it is pushed, because a body at rest ignores
+  pushes (VIper's `Entity::activate_physics` doc, `query.rs:126-129`); v0.4.2 pushed parked and idle cars without
+  waking them, and every failure was swallowed without a log line. The log now shows the first 8 pushes and the first
+  8 failures (`juggernaut:` lines). Not tried in game. People are not thrown (there is no ped list without the game's pools). Turning it off makes the
   vehicle damageable again.
 - NOS adds forward speed while you hold Left Shift (`nos_key` in the ini), up to 90 m/s.
 - Attributes set the ranks through gta6master's natives; the menu shows the last value you set, not a value read

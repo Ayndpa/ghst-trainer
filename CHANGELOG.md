@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.4.6
+
+- **New row: World > Traffic and people** (green and orange). One choice for traffic and pedestrians: Game's own, Off
+  (cleared), Low (25%), Medium (50%), High (150%).
+  - Every update it calls the game's per-frame density natives (`SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME`,
+    `SET_RANDOM_VEHICLE_...`, `SET_PARKED_VEHICLE_...`, `SET_PED_DENSITY_...`, `SET_SCENARIO_PED_DENSITY_...`; all
+    float, same as ViceMenu `menu.cpp:316-322`). On Game's own the two density sliders apply as before.
+  - Off (cleared) also calls `CLEAR_AREA` (position, 50 m, flag 0; ViceMenu `menu.cpp:558`) once. It cannot remove
+    traffic and people further away: those go as the game removes them. The help text says so.
+- **JUGGERNAUT** (orange; acedeeno: "does not work at all"; v0.4.2 log: `Juggernaut on` at 1665.157 s, nothing after).
+  - The throw never woke the cars it pushed. VIper's docs: a body at rest ignores pushes until woken
+    (`Entity::activate_physics`, `query.rs:126-129`). Parked and idle cars, nearly all of them, did not move.
+  - Each car is now woken with `ACTIVATE_PHYSICS` (NativeDB: corroborated, one entity) before the push.
+  - Failures inside JUGGERNAUT were thrown away with no log line. The log now has `juggernaut:` lines for the first 8
+    pushes (vehicle, distance, push) and the first 8 failures.
+  - Not proven: the log shows no failure either way, so this is the strongest explanation, not a confirmed one.
+- Stars: Traffic and people (green and orange), JUGGERNAUT and its strength (orange, changed).
+
 ## v0.4.5
 
 From acedeeno's v0.4.2 log (neon crash) and requests:
