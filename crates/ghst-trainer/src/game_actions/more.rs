@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use leonida_menu::knobs;
 use leonida_menu::model::Value;
-use leonida_menu::tree::{ATTRIBUTE_LABELS, GRAVITY_LABELS, WEAPON_SETS};
+use leonida_menu::tree::{ATTRIBUTE_LABELS, GRAVITY_LABELS, POPULATION_LABELS, WEAPON_SETS};
 
 use super::nat::{self, N, f, out_f, out_i, out_v3, v3};
 use super::{Game, joaat};
@@ -82,6 +82,7 @@ pub enum M {
     NoBoats,
     PedsFlee,
     Gravity,
+    Population,
     Rain,
     Wind,
     ClearEffects,
@@ -187,6 +188,7 @@ pub fn feat(id: &str) -> Option<M> {
         "more.no_boats" => M::NoBoats,
         "more.peds_flee" => M::PedsFlee,
         "more.gravity" => M::Gravity,
+        "more.population" => M::Population,
         "more.rain" => M::Rain,
         "more.wind" => M::Wind,
         "more.clear_effects" => M::ClearEffects,
@@ -295,6 +297,7 @@ pub fn natives(m: M) -> Vec<N> {
             N::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,
             N::GET_CLOSEST_VEHICLE,
             N::IS_ENTITY_A_MISSION_ENTITY,
+            N::ACTIVATE_PHYSICS,
             N::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS,
             N::SET_VEHICLE_FORWARD_SPEED,
         ]),
@@ -324,6 +327,12 @@ pub fn natives(m: M) -> Vec<N> {
         M::NoBoats => vec![N::SET_RANDOM_BOATS],
         M::PedsFlee => p(&[N::SET_ALL_RANDOM_PEDS_FLEE_THIS_FRAME]),
         M::Gravity => vec![N::SET_GRAVITY_LEVEL],
+        M::Population => [
+            natives(M::Traffic),
+            natives(M::Peds),
+            vec![N::GET_ENTITY_COORDS, N::CLEAR_AREA],
+        ]
+        .concat(),
         M::Rain => vec![N::SET_RAIN],
         M::Wind => vec![N::SET_WIND_SPEED],
         M::ClearEffects => vec![N::CLEAR_TIMECYCLE_MODIFIER],
@@ -363,6 +372,10 @@ static SLOW_AT: AtomicU64 = AtomicU64::new(0);
 static FPS: Mutex<(u64, Option<Instant>, f32)> = Mutex::new((0, None, 0.0));
 static SAVED: Mutex<[Option<[f32; 3]>; 2]> = Mutex::new([None, None]);
 /// Juggernaut: the speed last frame, and the vehicles it threw lately (handle, frame).
+/// How many JUGGERNAUT pushes and failures the log shows in one run.
+const JUGGER_LOG_MAX: u32 = 8;
+static JUGGER_LOGS: AtomicU32 = AtomicU32::new(0);
+static JUGGER_ERRS: AtomicU32 = AtomicU32::new(0);
 static JUGGER: Mutex<(f32, Vec<(H, u64)>)> = Mutex::new((0.0, Vec::new()));
 static JUMPED: AtomicBool = AtomicBool::new(false);
 /// Fast run and slow motion done by ViceMenu's natives ([`super::viper::fallback`]): given every update while on,
@@ -414,6 +427,7 @@ fn number_slot(m: M) -> Option<(usize, f32)> {
         M::Rain => (8, 0.0),
         M::Wind => (9, 0.0),
         M::Lights => (10, 0.0),
+        M::Population => (11, 0.0),
         _ => return None,
     })
 }
@@ -448,7 +462,7 @@ pub fn value(m: M) -> Value {
         return Value::Bool(ON[i].load(Ordering::Relaxed));
     }
     match m {
-        M::Gravity | M::Lights => Value::Index(num(m) as usize),
+        M::Gravity | M::Lights | M::Population => Value::Index(num(m) as usize),
         _ if number_slot(m).is_some() => Value::Number(f64::from(num(m))),
         _ => Value::None,
     }
@@ -494,6 +508,19 @@ pub fn ask(m: M, value: Value) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The densities Population sets (index into [`POPULATION_LABELS`]): none for "Game's own", then 0 (cleared), 25%, 50%
+/// and 150%. The first is the game's own, not a multiplier.
+pub const POPULATION_DENSITY: [Option<f32>; 5] =
+    [None, Some(0.0), Some(0.25), Some(0.5), Some(1.5)];
+
+/// The `CLEAR_AREA` flag fro-trainer saw actually remove vehicles (coverage.md:208, run 54). Flag 0 cleared nothing.
+pub const CLEAR_AREA_FLAG: u32 = 0x0B5C_0583;
+
+/// The density the Population row holds every update, if it is not "Game's own".
+pub fn population() -> Option<f32> {
+    POPULATION_DENSITY[(num(M::Population) as usize).min(POPULATION_DENSITY.len() - 1)]
+}
+
 /// Whether something is held every frame (so the game's thread should run each frame).
 pub fn every_frame() -> bool {
     [
@@ -508,6 +535,7 @@ pub fn every_frame() -> bool {
     ]
     .iter()
     .any(|m| on(*m))
+        || population().is_some()
         || (num(M::Traffic) - 1.0).abs() > 1e-3
         || (num(M::Peds) - 1.0).abs() > 1e-3
         || (num(M::Power) - 1.0).abs() > 1e-3
@@ -919,6 +947,26 @@ impl Game {
                     self.call(N::SET_GRAVITY_LEVEL, &[level as u64])?;
                     Ok(format!("gravity {}", GRAVITY_LABELS[level]))
                 }
+                M::Population => {
+                    let i = (num(M::Population) as usize).min(POPULATION_LABELS.len() - 1);
+                    if i == 1 {
+                        // fro-trainer `nativedb/db/1794606036/coverage.md:208` and `samples/trainer/trainer.hpp`
+                        // (`world.cleararea`): flag 0 (ViceMenu `menu.cpp:558`) changed nothing in game; the flag
+                        // shipped scripts use most often, 0x0B5C0583, removed the vehicles within the radius (run 54).
+                        // Whether it also removes people is not confirmed.
+                        let at = self.coords_of(self.ped_h()?)?;
+                        let s = v3(at);
+                        self.call(
+                            N::CLEAR_AREA,
+                            &[s[0], s[1], f(50.0), u64::from(CLEAR_AREA_FLAG)],
+                        )?;
+                        return Ok(
+                            "population off: vehicles within 50 m asked to go, nothing new spawns"
+                                .into(),
+                        );
+                    }
+                    Ok(format!("population {}", POPULATION_LABELS[i]))
+                }
                 M::Rain => {
                     self.call(N::SET_RAIN, &[f(num(M::Rain).clamp(0.0, 1.0))])?;
                     Ok(format!("rain {:.2}", num(M::Rain)))
@@ -1290,6 +1338,9 @@ impl Game {
                     continue;
                 };
                 let s = v3(push);
+                // A body at rest ignores pushes until it is woken (VIper `Entity::activate_physics`, `query.rs:126-129`);
+                // v0.4.2 pushed parked and idle cars without waking them.
+                self.call(N::ACTIVATE_PHYSICS, &[other[0], other[1]])?;
                 // (entity, impulse 1, force, false, world direction, force scaled by mass, true).
                 self.call(
                     N::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS,
@@ -1297,6 +1348,15 @@ impl Game {
                 )?;
                 state.1.push((other, frame));
                 thrown = true;
+                if JUGGER_LOGS.fetch_add(1, Ordering::Relaxed) < JUGGER_LOG_MAX {
+                    log(&format!(
+                        "update {frame}: juggernaut: pushed vehicle {other:x?} at {:.1} m by ({:.1}, {:.1}, {:.1}), woken first; yours at speed {speed:.1}",
+                        ((there[0] - here[0]).powi(2) + (there[1] - here[1]).powi(2)).sqrt(),
+                        push[0],
+                        push[1],
+                        push[2]
+                    ));
+                }
             }
             if thrown && speed.is_finite() && state.0 > speed + 1.0 {
                 self.call(N::SET_VEHICLE_FORWARD_SPEED, &[v[0], v[1], f(state.0), 0])?;
@@ -1344,12 +1404,27 @@ impl Game {
                 continue;
             };
             // SAFETY: forwarded. Failures (no vehicle now) are expected; not logged each frame.
-            let _ = unsafe { self.hold(m, true, slow) };
+            if let Err(why) = unsafe { self.hold(m, true, slow) }
+                && m == M::Juggernaut
+                && JUGGER_ERRS.fetch_add(1, Ordering::Relaxed) < JUGGER_LOG_MAX
+            {
+                log(&format!("update {frame}: juggernaut: {why}"));
+            }
         }
         // ViceMenu menu.cpp:313-323, 332-335: the per-frame multipliers.
         let none = on(M::NoNpcs);
-        let traffic = if none { 0.0 } else { num(M::Traffic) };
-        let peds = if none { 0.0 } else { num(M::Peds) };
+        let preset = population();
+        // No NPCs is a hard off, even if Traffic and people is Low/Medium/High.
+        let traffic = if none {
+            0.0
+        } else {
+            preset.unwrap_or(num(M::Traffic))
+        };
+        let peds = if none {
+            0.0
+        } else {
+            preset.unwrap_or(num(M::Peds))
+        };
         // SAFETY: forwarded; each takes one float.
         unsafe {
             if (traffic - 1.0).abs() > 1e-3 && missing(self, M::Traffic).is_none() {
@@ -1502,6 +1577,48 @@ mod tests {
                 assert!(n.slots <= 32 && n.hash != 0, "{}", n.name);
             }
         }
+    }
+
+    #[test]
+    fn population_picks_one_density_for_traffic_and_people_and_off_clears_the_area_once() {
+        assert_eq!(POPULATION_DENSITY.len(), POPULATION_LABELS.len());
+        assert_eq!(
+            POPULATION_DENSITY[0], None,
+            "Game's own leaves the sliders alone"
+        );
+        assert_eq!(POPULATION_DENSITY[1], Some(0.0));
+        assert!(
+            POPULATION_DENSITY[2] < POPULATION_DENSITY[3]
+                && POPULATION_DENSITY[3] < POPULATION_DENSITY[4]
+        );
+        let all = natives(M::Population);
+        for n in [
+            N::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+            N::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+            N::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+            N::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME,
+            N::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME,
+            N::CLEAR_AREA,
+        ] {
+            assert!(all.iter().any(|x| x.hash == n.hash), "{}", n.name);
+        }
+        // CLEAR_AREA: a place (two packed slots), the radius and the flag; ACTIVATE_PHYSICS: an entity.
+        assert_eq!((N::CLEAR_AREA.slots, N::ACTIVATE_PHYSICS.slots), (4, 2));
+        assert_eq!(N::CLEAR_AREA.hash, 0x1588_2A4E_C477_D569);
+        assert_eq!(N::ACTIVATE_PHYSICS.hash, 0x0F1D_F8CF_8EFC_EE52);
+        assert_eq!(CLEAR_AREA_FLAG, 0x0B5C_0583);
+        assert_ne!(CLEAR_AREA_FLAG, 0, "flag 0 was seen to clear nothing");
+        assert!(
+            natives(M::Juggernaut)
+                .iter()
+                .any(|n| n.hash == N::ACTIVATE_PHYSICS.hash)
+        );
+        assert_eq!(feat("more.population"), Some(M::Population));
+        ask(M::Population, Value::Index(3)).unwrap();
+        assert_eq!(population(), Some(0.5));
+        assert!(every_frame());
+        ask(M::Population, Value::Index(0)).unwrap();
+        assert_eq!(population(), None);
     }
 
     #[test]

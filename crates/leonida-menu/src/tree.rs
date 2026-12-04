@@ -55,6 +55,8 @@ pub const CRIMINAL_LABELS: [&str; 5] = [
     "4/4 - Professional",
 ];
 pub const GIVE_TO: [&str; 2] = ["On me", "On floor"];
+/// The Population selector's choices ([`crate`] World): the game's own, then cleared roads, then the three densities.
+pub const POPULATION_LABELS: [&str; 5] = ["Game's own", "Off (cleared)", "Low", "Medium", "High"];
 pub const GRAVITY_LABELS: [&str; 4] = ["Normal", "Low", "Very low", "None"];
 pub const LIGHT_LABELS: [&str; 3] = ["Normal", "Always on", "Off"];
 /// Preset colours for the cosmetic rows (name, r, g, b).
@@ -569,9 +571,17 @@ pub fn pages() -> Vec<Page> {
         action("world.prop", "Spawn prop (F11)", "A prop on the ground ahead of you."),
         action("world.look", "What am I looking at (Shift+F12)", "What lies straight ahead of you."),
         action("more.sunrise", "Sunrise", "The time of day to 6:00.").new_ok(),
-        Item::new("more.traffic", "Traffic density", "How much traffic (1x is the game's own).", Kind::Number { min: 0.0, max: 2.0, step: 0.25, decimals: 2, suffix: "x" }).new_ok(),
-        Item::new("more.peds", "Pedestrian density", "How many people about (1x is the game's own).", Kind::Number { min: 0.0, max: 2.0, step: 0.25, decimals: 2, suffix: "x" }).new_test(),
-        toggle("more.no_npcs", "No NPCs", "No traffic and nobody about.").new_test(),
+        Item::new(
+            "more.population",
+            "Traffic and people",
+            "One choice for both. Off (cleared) stops new traffic and people and once asks the game to remove vehicles within 50 m (the flag fro-trainer saw actually clear cars; ViceMenu's flag 0 cleared nothing). People in that radius, and anything further away, may stay until the game removes them. Low 25%, Medium 50%, High 150%. Game's own leaves it to the two sliders and No NPCs below.",
+            Kind::Choice(&POPULATION_LABELS),
+        )
+        .new_ok()
+        .new_test(),
+        Item::new("more.traffic", "Traffic density", "How much traffic (1x is the game's own). Used when Traffic and people is Game's own, and No NPCs is off.", Kind::Number { min: 0.0, max: 2.0, step: 0.25, decimals: 2, suffix: "x" }).new_ok().new_test(),
+        Item::new("more.peds", "Pedestrian density", "How many people about (1x is the game's own). Used when Traffic and people is Game's own, and No NPCs is off.", Kind::Number { min: 0.0, max: 2.0, step: 0.25, decimals: 2, suffix: "x" }).new_test(),
+        toggle("more.no_npcs", "No NPCs", "No traffic and nobody about. Still applies when Traffic and people is Low, Medium or High.").new_test(),
         toggle("more.no_cops", "No random police", "No police cars on patrol.").new_ok(),
         toggle("more.no_trains", "No random trains", "No trains.").new_ok(),
         toggle("more.no_boats", "No random boats", "No boats.").new_ok(),
@@ -723,8 +733,8 @@ pub fn pages() -> Vec<Page> {
         action("more.veh_explode", "Explode vehicle", "Blows up the vehicle you're in (get out first).").new_ok(),
         toggle("more.nos", "NOS", "While on, hold the NOS key (Left Shift; nos_key in ghst-trainer.ini) in a vehicle to boost.").new_test(),
         Item::new("more.nos_strength", "NOS strength", "How hard NOS pushes.", Kind::Number { min: 1.0, max: 10.0, step: 1.0, decimals: 0, suffix: "" }).new_test(),
-        toggle("more.juggernaut", "JUGGERNAUT", "Your vehicle takes no damage and throws the cars it meets out of the way (within 8 m).").new_test(),
-        Item::new("more.juggernaut_strength", "JUGGERNAUT strength", "How hard other cars are thrown.", Kind::Number { min: 1.0, max: 10.0, step: 1.0, decimals: 0, suffix: "" }).new_test(),
+        toggle("more.juggernaut", "JUGGERNAUT", "While you are driving: your vehicle takes no damage and throws the cars it meets out of the way (within 8 m). v0.4.6: wakes a car before pushing it; the log says what it did.").new_test(),
+        Item::new("more.juggernaut_strength", "JUGGERNAUT strength", "How hard other cars are thrown (used while JUGGERNAUT is on).", Kind::Number { min: 1.0, max: 10.0, step: 1.0, decimals: 0, suffix: "" }).new_test(),
         page("go.customize", "Customize", "Nitrous, performance and simple cosmetics.", CUSTOMIZE).new_test(),
         ],
         searchable: false,
@@ -968,6 +978,22 @@ impl Backend for Leonida {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_population_row_is_in_the_world_page_with_both_stars() {
+        use crate::model::Badge;
+        let p = pages();
+        let item = p
+            .iter()
+            .flat_map(|p| p.items.iter())
+            .find(|i| i.id == "more.population")
+            .unwrap();
+        assert_eq!(item.label, "Traffic and people");
+        assert!(item.badge.has(Badge::NEW) && item.badge.has(Badge::TEST));
+        assert_eq!(POPULATION_LABELS[0], "Game's own");
+        assert_eq!(POPULATION_LABELS[1], "Off (cleared)");
+        assert_eq!(POPULATION_LABELS.len(), 5);
+    }
 
     #[test]
     fn the_neon_rows_are_three_zones_and_a_colour_all_starred_new_and_pending() {

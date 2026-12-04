@@ -518,6 +518,18 @@ impl N {
         hash: 0x04D2_1127_C5AD_3A60,
         slots: 4,
     };
+    /// natives-1794606036.json:7 (corroborated, entity): wakes an entity's physics body (VIper `Entity::activate_physics`).
+    pub const ACTIVATE_PHYSICS: N = N {
+        name: "ACTIVATE_PHYSICS",
+        hash: 0x0F1D_F8CF_8EFC_EE52,
+        slots: 2,
+    };
+    /// natives-1794606036.json:60 (corroborated, vector3, float, int): the places given as two packed slots.
+    pub const CLEAR_AREA: N = N {
+        name: "CLEAR_AREA",
+        hash: 0x1588_2A4E_C477_D569,
+        slots: 4,
+    };
     /// natives-1794606036.json:1280 (corroborated, any, int): a stat id by pointer, a value.
     pub const STAT_ID_SET_INT: N = N {
         name: "STAT_ID_SET_INT",

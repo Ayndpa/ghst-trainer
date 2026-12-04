@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.4.6
+
+- **New row: World > Traffic and people** (green and orange). One choice for traffic and pedestrians: Game's own, Off
+  (cleared), Low (25%), Medium (50%), High (150%).
+  - Every update it calls the game's per-frame density natives (`SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME`,
+    `SET_RANDOM_VEHICLE_...` and `SET_PARKED_VEHICLE_...`, all corroborated; `SET_SCENARIO_PED_DENSITY_...`,
+    corroborated; `SET_PED_DENSITY_...`, inferred-medium, the same native the existing Pedestrian density row already
+    uses; all take one float, same as ViceMenu `menu.cpp:316-322`). On Game's own the two density sliders apply as
+    before. No NPCs still forces both to 0, even if this row is Low, Medium or High.
+  - Off (cleared) also calls `CLEAR_AREA` once (position, 50 m). ViceMenu's flag 0 (`menu.cpp:558`) was seen in game
+    to change nothing (fro-trainer coverage.md:208, runs 33 and 52). The flag shipped scripts use most often,
+    `0x0B5C0583`, removed the vehicles within the radius (fro-trainer run 54). Whether it also removes people is not
+    confirmed. Cars and people further away go only as the game removes them. The help text says so.
+- **JUGGERNAUT** (orange; acedeeno: "does not work at all"; v0.4.2 log: `Juggernaut on` at 1665.157 s, nothing after).
+  - The throw never woke the cars it pushed. VIper's docs: a body at rest ignores pushes until woken
+    (`Entity::activate_physics`, `query.rs:126-129`). Parked and idle cars, nearly all of them, did not move.
+  - Each car is now woken with `ACTIVATE_PHYSICS` (NativeDB: corroborated, one entity; VIper's hash
+    `0x0F1DF8CF8EFCEE52` in `viper-layout/src/game.rs:2152`) before the push.
+  - Failures inside JUGGERNAUT were thrown away with no log line. The log now has `juggernaut:` lines for the first 8
+    pushes (vehicle, distance, push) and the first 8 failures.
+  - Not proven: the log shows no failure either way, so this is the strongest explanation, not a confirmed one.
+- Stars: Traffic and people (green and orange); Traffic density (green and orange; help now says when it applies);
+  Pedestrian density and No NPCs (orange; help updated); JUGGERNAUT and its strength (orange, changed).
+
 ## v0.4.5
 
 From acedeeno's v0.4.2 log (neon crash) and requests:
