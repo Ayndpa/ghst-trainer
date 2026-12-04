@@ -103,6 +103,12 @@ above; they belong to their owners.
 
 ## v0.4.0: ViceHook/ViceMenu (MIT), gta6master (MIT), MandyMenu (GPL-3.0-or-later)
 
+From v0.4.6, World > Traffic and people > Off uses `CLEAR_AREA` with flag `0x0B5C0583`. That flag, and the finding that
+flag 0 clears nothing, are from [fraustiz/fro-trainer](https://github.com/fraustiz/fro-trainer) (MIT, Copyright (c)
+2026 Fraustiz): `nativedb/db/1794606036/coverage.md:208` and the comment at `samples/trainer/trainer.hpp` on
+`world.cleararea`. No code is copied.
+
+
 The same table as [THIRD_PARTY.md](THIRD_PARTY.md) (kept here too, since the release zip carries NOTICE.md):
 
 | Project | License | What GHST uses | Where |

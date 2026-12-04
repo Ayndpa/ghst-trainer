@@ -114,7 +114,9 @@ Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons
 
 Every row, tab, option or label GHST adds or changes gets its stars in that release. v0.4.0's stars are still on its
 rows. v0.4.5 adds: God mode (orange), Set cash and the four neon rows (green; Set cash orange, the neon rows grey),
-Light colour (red and grey), Add money, Amount and Stars (orange). Nothing else about the look changed.
+Light colour (red and grey), Add money, Amount and Stars (orange). v0.4.6 adds: Traffic and people (green and orange);
+Traffic density (green and orange); Pedestrian density, No NPCs, JUGGERNAUT and JUGGERNAUT strength (orange). Nothing
+else about the look changed.
 
 Every row is done by the game's own code, on the game's own thread, in one of three ways:
 
@@ -228,9 +230,11 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   **headlight** colour through `_SET_LIGHTS_COLOR_FOR_ENTITY` (the NativeDB only guesses it), and the game crashed
   after its fifth use (log, 1692.9 s), so it is dimmed and calls nothing until a native is verified.
 - **Traffic and people** (v0.4.6) sets both densities every update (Low 25%, Medium 50%, High 150%; the two sliders
-  below it are used only on "Game's own"). **Off (cleared)** sets both to 0 and clears the 50 m around you once
-  (`CLEAR_AREA`, as ViceMenu's "Clear the area"); cars and people further away, or already spawned, go only as the
-  game removes them, and `CLEAR_AREA` may take nearby parked cars. Not tried in game.
+  below it are used only on "Game's own", and only while No NPCs is off). **Off (cleared)** sets both to 0 and once
+  calls `CLEAR_AREA` within 50 m with flag `0x0B5C0583` (fro-trainer saw that flag remove vehicles in game; ViceMenu's
+  flag 0 cleared nothing). Whether people in that radius also go is not confirmed. Cars and people further away, or
+  already spawned, go only as the game removes them, and parked cars in range may go too. No NPCs still forces both
+  densities to 0. Not tried in game.
 - JUGGERNAUT makes your vehicle invincible and throws vehicles within about 8 m away from it (four probes around
   it, mission vehicles left alone, each car at most once every 15 updates), and gives your speed back if a hit
   slowed you. v0.4.6: each car is woken (`ACTIVATE_PHYSICS`) before it is pushed, because a body at rest ignores

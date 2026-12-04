@@ -513,6 +513,9 @@ pub fn ask(m: M, value: Value) -> Result<bool, String> {
 pub const POPULATION_DENSITY: [Option<f32>; 5] =
     [None, Some(0.0), Some(0.25), Some(0.5), Some(1.5)];
 
+/// The `CLEAR_AREA` flag fro-trainer saw actually remove vehicles (coverage.md:208, run 54). Flag 0 cleared nothing.
+pub const CLEAR_AREA_FLAG: u32 = 0x0B5C_0583;
+
 /// The density the Population row holds every update, if it is not "Game's own".
 pub fn population() -> Option<f32> {
     POPULATION_DENSITY[(num(M::Population) as usize).min(POPULATION_DENSITY.len() - 1)]
@@ -947,12 +950,19 @@ impl Game {
                 M::Population => {
                     let i = (num(M::Population) as usize).min(POPULATION_LABELS.len() - 1);
                     if i == 1 {
-                        // ViceMenu menu.cpp:558: CLEAR_AREA (the player's coords, 50 m, flag 0).
+                        // fro-trainer `nativedb/db/1794606036/coverage.md:208` and `samples/trainer/trainer.hpp`
+                        // (`world.cleararea`): flag 0 (ViceMenu `menu.cpp:558`) changed nothing in game; the flag
+                        // shipped scripts use most often, 0x0B5C0583, removed the vehicles within the radius (run 54).
+                        // Whether it also removes people is not confirmed.
                         let at = self.coords_of(self.ped_h()?)?;
                         let s = v3(at);
-                        self.call(N::CLEAR_AREA, &[s[0], s[1], f(50.0), 0])?;
+                        self.call(
+                            N::CLEAR_AREA,
+                            &[s[0], s[1], f(50.0), u64::from(CLEAR_AREA_FLAG)],
+                        )?;
                         return Ok(
-                            "population off: 50 m around you cleared, nothing new spawns".into(),
+                            "population off: vehicles within 50 m asked to go, nothing new spawns"
+                                .into(),
                         );
                     }
                     Ok(format!("population {}", POPULATION_LABELS[i]))
@@ -1404,8 +1414,17 @@ impl Game {
         // ViceMenu menu.cpp:313-323, 332-335: the per-frame multipliers.
         let none = on(M::NoNpcs);
         let preset = population();
-        let traffic = preset.unwrap_or(if none { 0.0 } else { num(M::Traffic) });
-        let peds = preset.unwrap_or(if none { 0.0 } else { num(M::Peds) });
+        // No NPCs is a hard off, even if Traffic and people is Low/Medium/High.
+        let traffic = if none {
+            0.0
+        } else {
+            preset.unwrap_or(num(M::Traffic))
+        };
+        let peds = if none {
+            0.0
+        } else {
+            preset.unwrap_or(num(M::Peds))
+        };
         // SAFETY: forwarded; each takes one float.
         unsafe {
             if (traffic - 1.0).abs() > 1e-3 && missing(self, M::Traffic).is_none() {
@@ -1587,6 +1606,8 @@ mod tests {
         assert_eq!((N::CLEAR_AREA.slots, N::ACTIVATE_PHYSICS.slots), (4, 2));
         assert_eq!(N::CLEAR_AREA.hash, 0x1588_2A4E_C477_D569);
         assert_eq!(N::ACTIVATE_PHYSICS.hash, 0x0F1D_F8CF_8EFC_EE52);
+        assert_eq!(CLEAR_AREA_FLAG, 0x0B5C_0583);
+        assert_ne!(CLEAR_AREA_FLAG, 0, "flag 0 was seen to clear nothing");
         assert!(
             natives(M::Juggernaut)
                 .iter()
