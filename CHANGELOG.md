@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **larp support.** [larp](https://github.com/gamingwithhomie/larp) maps the title with `LoadLibraryExW` as
+  `larp-image-<16 hex>.dll` (`larp-loader/src/prepare.rs`, `PreparedImage::file_name`), so GHST, which only knew
+  `darner-image-*` and `victory-image-*`, waited at step 1 of 4 forever under larp. That prefix is now known too, and
+  the log's first line names larp when the host is `larp.exe`. larp loads mods from `%LOCALAPPDATA%\larp\mods`
+  (`apps/larp/src/mods.rs`). Checked against larp v1.1.6's source; not yet tried in the game under larp.
+
 ## v0.4.6
 
 - **New row: World > Traffic and people** (green and orange). One choice for traffic and pedestrians: Game's own, Off
