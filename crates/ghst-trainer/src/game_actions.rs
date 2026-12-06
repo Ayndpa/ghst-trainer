@@ -562,7 +562,7 @@ impl Game {
             );
         }
         if FRAMES.load(Ordering::Relaxed) == 0 {
-            return Err("Not yet (step 4 of 4, the game's update): hooked and scanned, but the game has not run its update through the hook yet (still loading?).".into());
+            return Err("Still loading: works once you are in the game (step 4 of 4: hooked and scanned; the game has not run its update through the hook yet).".into());
         }
         if needs_player && self.ped().is_none() {
             return Err("Not yet (in the world): the game runs through the hook, but it has no player yet (loading screen, menu or cutscene?).".into());

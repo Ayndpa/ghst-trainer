@@ -57,8 +57,9 @@ recognises from the next release.
 3. Start the game with larp (`series-x.cmd` or `series-s.cmd`). `logs\play.log` should say
    `Mod ghst-trainer loaded (...)`, and the `init:` lines in `ghst-trainer.log` say `mapped by larp`.
 
-Checked against larp v1.1.6's source code, but **not tried in the game under larp** yet. If a row says
-`Not yet (step N of 4, ...)`, send `ghst-trainer.log` with it.
+Tried with larp v1.1.6: the game is found, hooked and scanned. While the game is still loading, rows say
+`Still loading: works once you are in the game`. If a row says `Not yet (step N of 4, ...)`, send
+`ghst-trainer.log` with it.
 
 **Uninstall:** delete `ghst-trainer.dll` (and `ghst-trainer.ini`, `ghst-trainer.log` if there) from the mods
 folder. Nothing else is changed: no game files, no settings and no VIctory files.
